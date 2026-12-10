@@ -13,7 +13,7 @@
 // ---------------------------------------------------------------------------
 
 const PUBLIC = new Set(["categories", "bookmarks", "icon", "health"]);
-const APP_VERSION = "v4.14-noteone";                  // 语义版本，对应 GitHub 上的发行版
+const APP_VERSION = "v4.15-noteone";                  // 语义版本，对应 GitHub 上的发行版
 const REPO_VERSION_URL = "https://raw.githubusercontent.com/gaigogogo/web-book/main/noteone/version.json";
 
 // --------------------------- 基础工具 ---------------------------
@@ -351,6 +351,7 @@ function gatePage(site, msg) {
     '<input id="p" type="password" placeholder="访问密码" autocomplete="current-password" autofocus />' +
     '<button id="b" type="submit">进入</button>' + tip + "</form>" +
     "<script>" +
+    "try{if('serviceWorker'in navigator)navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister();});});if('caches'in window)caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k);});});}catch(ex){}" +
     "var f=document.getElementById('f'),b=document.getElementById('b'),p=document.getElementById('p'),e=document.querySelector('.err');" +
     "f.addEventListener('submit',async function(ev){ev.preventDefault();b.disabled=true;b.textContent='验证中…';" +
     "try{var r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:p.value})});" +

@@ -1,5 +1,5 @@
 {
-  "version": "v4.14-noteone",
-  "url": "https://github.com/gaigogogo/web-book/releases/tag/v4.14-noteone",
-  "notes": "腾讯云4.14更新：去除离线访问与 PWA Service Worker 拦截，启动时自动注销历史 Service Worker 并清理离线缓存；优化首屏快照比对逻辑，减少进站卡顿。；强化权限与可靠性：实现免密链接只读隔离（`/k/` 仅可只读浏览与记录访问，修改/敏感操作返回 403 并引导密码登录）；修复备注清空不生效问题；将分组删除、清空全部等统一为站内确认弹窗，禁止搜索结果拖拽误移到未分类。；新增书签管理效率工具：支持导入浏览器书签（HTML）并按文件夹生成分类与去重；支持重复网址检测与一键清理；编辑模式支持批量勾选、批量移动与批量删除；支持强制刷新全部图标与自定义图标 URL。"
+  "version": "v4.15-noteone",
+  "url": "https://github.com/gaigogogo/web-book/releases/tag/v4.15-noteone",
+  "notes": "腾讯云4.15更新：在登录门禁页（`gatePage`）及主页面 `<head>` 最顶部内联加入立即注销历史 Service Worker 与清理 `caches` 的逻辑，确保未登录状态也能第一时间卸载旧版离线缓存。；优化自毁版 `sw.js`，移除激活时的额外 `client.navigate` 跳转，避免刷新循环。"
 }

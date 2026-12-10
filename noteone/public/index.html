@@ -7,7 +7,7 @@
 <link rel="apple-touch-icon" href="/pwa-icon.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%94%96%3C/text%3E%3C/svg%3E" />
 <title>书签中心</title>
-<script>try{var p=localStorage;document.documentElement.dataset.theme=p.getItem('bm_theme')||'sonoma';document.documentElement.dataset.density=p.getItem('bm_density')||'cards';}catch{}</script>
+<script>try{var p=localStorage;document.documentElement.dataset.theme=p.getItem('bm_theme')||'sonoma';document.documentElement.dataset.density=p.getItem('bm_density')||'cards';if('serviceWorker'in navigator)navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister();});});if('caches'in window)caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k);});});}catch{}</script>
 <!-- 尽早发出首屏数据请求（不等 app.js 下载执行），省一个往返 -->
 <script>window.__boot = fetch("/api/bootstrap?icons=1", { credentials: "same-origin" }).catch(function(){ return new Response(null, { status: 599 }); });</script>
 <style>
@@ -385,7 +385,7 @@ html[data-density="compact"] .item .t{font-size:13px}
   <span class="dot">·</span>
   <a id="siteUrl" href="https://www.090803.xyz" target="_blank" rel="noopener">www.090803.xyz</a>
   <span class="dot">·</span>
-  <span id="siteVer">v4.14 · EdgeOne</span>
+  <span id="siteVer">v4.15 · EdgeOne</span>
   <span class="dot">·</span>
   <a id="repoLink" href="https://github.com/gaigogogo/web-book" target="_blank" rel="noopener">GitHub 更新</a>
   <div class="appearance-control"><label for="themeSelect">外观</label><select id="themeSelect" aria-label="选择界面外观"><option value="sonoma">暗夜磨砂</option><option value="titanium">深空黑钛</option><option value="studio">纯净银白</option></select></div>
@@ -609,7 +609,7 @@ html[data-density="compact"] .item .t{font-size:13px}
 
 <div class="ctx" id="ctxMenu"></div>
 
-<script src="app.js?v=202612101637"></script>
+<script src="app.js?v=202612110015"></script>
 </body>
 </html>
 
