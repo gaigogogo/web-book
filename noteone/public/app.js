@@ -6,8 +6,8 @@ let BMS = [];
 let ICONS = {};
 let GROUPS = [{ id: "personal", name: "个人区" }, { id: "work", name: "工作区" }];
 let SITE = { name: "gai溜子导航站", author: "gai溜子到处跑", url: "www.090803.xyz" };
-const VERSION = "202610241142";
-const APP_VERSION = "v4.13-noteone";
+const VERSION = "202612101637";
+const APP_VERSION = "v4.14-noteone";
 const SNAPSHOT_VERSION = 4;
 const REPO_URL = "https://github.com/gaigogogo/web-book";
 let SEARCH_Q = "";
@@ -17,6 +17,10 @@ let DRAG_BM = null; // 当前被拖拽的书签
 let DRAG_CAT = null; // 当前被拖拽的分类
 let DRAG_GRP = null; // 当前被拖拽的分区
 let EDIT_MODE = false;
+let AUTH_ROLE = "guest";
+let SORT_MODE = localStorage.getItem("bm_sort") || "default";
+const SELECTED_IDS = new Set();
+let KBD_IDX = -1;
 function clearDropHints() {
   document.querySelectorAll(".drop-ok, .drop-before, .drop-after").forEach((n) => n.classList.remove("drop-ok", "drop-before", "drop-after"));
 }
@@ -33,6 +37,41 @@ function hl(text, q) {
   const i = s.toLowerCase().indexOf(String(q).toLowerCase());
   if (i < 0) return esc(s);
   return esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + q.length)) + "</mark>" + esc(s.slice(i + q.length));
+}
+
+// 轻量中文拼音首字母（覆盖常见 GB2312 一级汉字区间）
+const PY_BOUND = [
+  ["a","\u554a"],["b","\u82ad"],["c","\u64e6"],["d","\u642d"],["e","\u86fe"],["f","\u53d1"],["g","\u5676"],
+  ["h","\u54c8"],["j","\u51fb"],["k","\u5580"],["l","\u5783"],["m","\u5988"],["n","\u62ff"],["o","\u54e6"],
+  ["p","\u556a"],["q","\u671f"],["r","\u7136"],["s","\u6492"],["t","\u584c"],["w","\u6316"],["x","\u6614"],
+  ["y","\u538b"],["z","\u531d"]
+];
+function pinyinInitials(str) {
+  let out = "";
+  for (const ch of String(str || "")) {
+    if (/[a-zA-Z0-9]/.test(ch)) { out += ch.toLowerCase(); continue; }
+    const code = ch.charCodeAt(0);
+    if (code >= 0x4e00 && code <= 0x9fa5) {
+      let hit = "";
+      for (let i = PY_BOUND.length - 1; i >= 0; i--) {
+        if (ch.localeCompare(PY_BOUND[i][1], "zh-CN") >= 0) { hit = PY_BOUND[i][0]; break; }
+      }
+      if (hit) out += hit;
+    }
+  }
+  return out;
+}
+function matchQuery(text, ql) {
+  const s = String(text || "").toLowerCase();
+  if (s.includes(ql)) return true;
+  if (/^[a-z0-9]+$/.test(ql) && ql.length >= 2) return pinyinInitials(text).includes(ql);
+  return false;
+}
+function normUrlKey(u) {
+  try {
+    const p = new URL(String(u || "").trim());
+    return p.protocol.toLowerCase() + "//" + p.host.toLowerCase() + p.pathname.replace(/\/+$/, "") + p.search;
+  } catch { return String(u || "").trim().toLowerCase(); }
 }
 
 function toast(msg) {
@@ -91,21 +130,29 @@ async function fetchWithRetry(url, opts = {}, retries = 1) {
 }
 
 async function callApi(path, opts = {}) {
-  if(!navigator.onLine && opts.method && opts.method!=="GET")throw new Error("离线只读，请联网后修改");
   const headers = Object.assign({}, opts.headers || {});
   if (TOKEN) headers["Authorization"] = "Bearer " + TOKEN;
   if (opts.body && !(opts.body instanceof FormData)) headers["Content-Type"] = "application/json";
   const res = await fetchWithRetry(API + "/api" + path, Object.assign({}, opts, { headers }), opts.method && opts.method !== "GET" ? 0 : 1);
   if (res.status === 401) {
-    TOKEN = ""; localStorage.removeItem("bm_token"); updateLoginBtn();
+    TOKEN = ""; localStorage.removeItem("bm_token"); AUTH_ROLE = "guest"; updateLoginBtn();
     openLogin(); throw new Error("unauthorized");
+  }
+  if (res.status === 403) {
+    const detail = await res.clone().json().catch(() => ({}));
+    toast(detail.error || "当前为只读模式，请使用管理员密码登录");
+    openLogin();
+    throw new Error("forbidden");
   }
   return res;
 }
 
 function updateLoginBtn() {
-  el("btnLogin").textContent = TOKEN ? "退出" : "登录";
-  el("btnLogin").className = TOKEN ? "ghost" : "primary";
+  const isAdmin = AUTH_ROLE === "admin" || (!!TOKEN && AUTH_ROLE !== "readonly");
+  el("btnLogin").textContent = isAdmin ? "退出" : "登录";
+  el("btnLogin").className = isAdmin ? "ghost" : "primary";
+  const badge = el("readonlyBadge");
+  if (badge) badge.hidden = AUTH_ROLE !== "readonly";
 }
 
 function applyData(j) {
@@ -113,6 +160,7 @@ function applyData(j) {
   CATS = j.categories || CATS;
   BMS = j.bookmarks || BMS;
   if (j.site) SITE = j.site;
+  if (j.authRole) { AUTH_ROLE = j.authRole; updateLoginBtn(); }
   if (!GROUPS.find((g) => g.id === GROUP)) { const sg = sortedGroups(); GROUP = sg[0] ? sg[0].id : "personal"; }
   render();
   renderSite();
@@ -147,14 +195,17 @@ async function saveMove(bm, patch, message) {
     commitBookmark(previous); toast("移动未确认，已恢复原位置，请刷新核对");
   } finally { pendingMove = false; }
 }
+function dataFingerprint(j, iconsMap) {
+  return JSON.stringify({ groups: j.groups, categories: j.categories, bookmarks: j.bookmarks, site: j.site, authRole: j.authRole }) + "|" + Object.keys(iconsMap || {}).length;
+}
 async function loadData(force = false) {
   if (pendingMove) return false;
   const epoch = mutationEpoch;
   let cachedData = "";
-  // 1) 先用本地快照秒开（离线缓存），避免首屏白屏
+  // 1) 先用本地快照秒开，避免首屏白屏
   try {
     const snap = JSON.parse(localStorage.getItem("bm_snapshot") || "null");
-    if (!force && snap && snap.version === SNAPSHOT_VERSION && Array.isArray(snap.categories)) { ICONS = snap.icons || {}; applyData(snap); cachedData = JSON.stringify({groups:GROUPS,categories:CATS,bookmarks:BMS,site:SITE,icons:ICONS}); }
+    if (!force && snap && snap.version === SNAPSHOT_VERSION && Array.isArray(snap.categories)) { ICONS = snap.icons || {}; applyData(snap); cachedData = dataFingerprint(snap, ICONS); }
   } catch {}
   if (!BMS.length) renderSkeleton();
   // 2) 再拉一次服务端全量（单请求，复用 HTML 里提前发出的那个请求，省一个 RTT）
@@ -165,18 +216,22 @@ async function loadData(force = false) {
     // 预加载失败时再走一次带超时/重试的请求，避免冷启动或瞬时网络错误导致白屏
     if (r.status === 599) r = await callApi("/bootstrap?icons=1");
     if (r.status === 401) {
-      TOKEN = ""; localStorage.removeItem("bm_token"); updateLoginBtn();
+      TOKEN = ""; localStorage.removeItem("bm_token"); AUTH_ROLE = "guest"; updateLoginBtn();
       openLogin(); throw new Error("unauthorized");
     }
     if (!r.ok) throw new Error("HTTP " + r.status);
     const j = await r.json();
     if (epoch !== mutationEpoch || pendingMove) return false;
     if (j.icons) ICONS = j.icons;
-    const incoming = JSON.stringify({groups:j.groups,categories:j.categories,bookmarks:j.bookmarks,site:j.site,icons:j.icons || ICONS});
-    if (incoming !== cachedData) applyData(j);
-    try {
-      localStorage.setItem("bm_snapshot", JSON.stringify({ version: SNAPSHOT_VERSION, groups: GROUPS, categories: CATS, bookmarks: BMS, site: SITE, icons: ICONS }));
-    } catch {}
+    const incoming = dataFingerprint(j, j.icons || ICONS);
+    if (incoming !== cachedData) {
+      applyData(j);
+      try {
+        localStorage.setItem("bm_snapshot", JSON.stringify({ version: SNAPSHOT_VERSION, groups: GROUPS, categories: CATS, bookmarks: BMS, site: SITE, icons: ICONS }));
+      } catch {}
+    } else if (j.authRole && j.authRole !== AUTH_ROLE) {
+      AUTH_ROLE = j.authRole; updateLoginBtn();
+    }
     return true;
   } catch (e) { if (e.message !== "unauthorized") toast(cachedData ? "已显示本地缓存，暂时无法同步最新内容" : "加载失败：" + e.message); return false; }
 }
@@ -191,7 +246,16 @@ el("btnRefreshData").onclick = async () => {
 function groupName(id) { const g = GROUPS.find((x) => x.id === id); return g ? g.name : "个人区"; }
 function sortedCats() { return [...CATS].sort((a, b) => (a.sort || 0) - (b.sort || 0)); }
 function sortedGroups() { return [...GROUPS].sort((a, b) => (a.sort || 0) - (b.sort || 0)); }
-function sortedBms() { return [...BMS].sort((a, b) => (a.sort || 0) - (b.sort || 0)); }
+function sortedBms() {
+  const arr = [...BMS];
+  if (SORT_MODE === "visits") {
+    return arr.sort((a, b) => ((b.visits || 0) - (a.visits || 0)) || ((b.last_visit_at || 0) - (a.last_visit_at || 0)) || ((a.sort || 0) - (b.sort || 0)));
+  }
+  if (SORT_MODE === "recent") {
+    return arr.sort((a, b) => ((b.last_visit_at || 0) - (a.last_visit_at || 0)) || ((b.visits || 0) - (a.visits || 0)) || ((a.sort || 0) - (b.sort || 0)));
+  }
+  return arr.sort((a, b) => (a.sort || 0) - (b.sort || 0));
+}
 function bmsOfCat(cid) { return sortedBms().filter((b) => b.category_id === cid && b.group === GROUP); }
 function bmCount(cid) { return BMS.filter((b) => b.category_id === cid && b.group === GROUP).length; }
 function bmsOfUncat() { return groupBms().filter((b) => !b.category_id); }
@@ -307,15 +371,16 @@ function renderSearch(q) {
   const c = el("content"); c.innerHTML = "";
   el("curTitle").textContent = "搜索";
   const ql = q.toLowerCase();
-  // 全局搜索：跨所有分区 + 所有分类
+  // 全局搜索：跨所有分区 + 所有分类（支持标题/URL/备注/分类名及中文拼音首字母）
   const hits = sortedBms().filter((b) => {
     const cat = sortedCats().find((x) => x.id === b.category_id);
     const catName = cat ? cat.name : "";
-    return (b.title || "").toLowerCase().includes(ql) ||
+    return matchQuery(b.title, ql) ||
            (b.url || "").toLowerCase().includes(ql) ||
-           (b.note || "").toLowerCase().includes(ql) ||
-           catName.toLowerCase().includes(ql);
+           matchQuery(b.note, ql) ||
+           matchQuery(catName, ql);
   });
+  KBD_IDX = -1;
   el("curCount").textContent = hits.length + " 个结果（跨分区 / 分类）";
   if (!hits.length) { c.innerHTML = '<div class="empty">没有匹配「' + esc(q) + '」的书签</div>'; return; }
   const byKey = {};
@@ -347,19 +412,50 @@ function section(title, count, items, cat) {
   return sec;
 }
 
+function trackVisit(b) {
+  b.visits = (Number(b.visits) || 0) + 1;
+  b.last_visit_at = Date.now();
+  persistCurrentData();
+  try {
+    const headers = {};
+    if (TOKEN) headers["Authorization"] = "Bearer " + TOKEN;
+    fetch(API + "/api/bookmarks/" + encodeURIComponent(b.id) + "/visit", { method: "POST", headers, keepalive: true }).catch(() => {});
+  } catch {}
+}
+function openBookmark(b) {
+  trackVisit(b);
+  window.open(b.url, "_blank", "noopener");
+}
+function updateBatchBar() {
+  const bar = el("batchBar");
+  if (!bar) return;
+  bar.classList.toggle("show", EDIT_MODE);
+  el("batchInfo").textContent = "已选 " + SELECTED_IDS.size + " 项";
+}
 function bmItem(b) {
   const h = hostOf(b.url);
-  const d = document.createElement("div"); d.className = "item"; d._bm = b; d.draggable = true;
+  const d = document.createElement("div"); d.className = "item" + (SELECTED_IDS.has(b.id) ? " selected" : ""); d._bm = b; d.draggable = !EDIT_MODE;
   d.tabIndex=0;d.setAttribute("role","link");d.setAttribute("aria-label",b.title||b.url);
-  d.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target===d&&!EDIT_MODE){e.preventDefault();window.open(b.url,"_blank");}});
+  d.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target===d&&!EDIT_MODE){e.preventDefault();openBookmark(b);}});
   d.title = [b.title, b.url, b.note].filter(Boolean).join("\n");
   const note = String(b.note || b.notes || b.remark || b.description || "").trim();
   const noteMark = note ? `<span class="note-mark" data-note="${esc(note)}" role="img" tabindex="0" aria-label="备注：${esc(note)}">!</span>` : "";
-  d.innerHTML = `<span class="icon-wrap"><img src="${iconSrc(h)}" alt="" width="22" height="22" loading="lazy" decoding="async" referrerpolicy="no-referrer"/>${noteMark}</span><span class="bm-copy"><span class="t">${hl(b.title || b.url, SEARCH_Q)}</span><span class="bm-host">${esc(h.replace(/^www\./,""))||"自定义链接"}</span></span><button class="add bm-add" type="button" title="添加到本分类" aria-label="添加到本分类">＋</button>`;
+  const customIcon = b.icon && /^https?:|^data:image\//i.test(b.icon) ? b.icon : iconSrc(h);
+  const visitBadge = SORT_MODE !== "default" && b.visits > 0 ? `<span class="bm-visits">${b.visits}次</span>` : "";
+  d.innerHTML = `<input class="bm-check" type="checkbox" ${SELECTED_IDS.has(b.id) ? "checked" : ""} aria-label="选择书签" /><span class="icon-wrap"><img src="${esc(customIcon)}" alt="" width="22" height="22" loading="lazy" decoding="async" referrerpolicy="no-referrer"/>${noteMark}</span><span class="bm-copy"><span class="t">${hl(b.title || b.url, SEARCH_Q)}</span><span class="bm-host">${esc(h.replace(/^www\./,""))||"自定义链接"}</span></span>${visitBadge}<button class="add bm-add" type="button" title="添加到本分类" aria-label="添加到本分类">＋</button>`;
+  const chk = d.querySelector(".bm-check");
+  if (chk) {
+    chk.onclick = (e) => {
+      e.stopPropagation();
+      if (chk.checked) SELECTED_IDS.add(b.id); else SELECTED_IDS.delete(b.id);
+      d.classList.toggle("selected", chk.checked);
+      updateBatchBar();
+    };
+  }
   const img = d.querySelector("img");
   const noteButton=d.querySelector(".note-mark");
-  if(noteButton){noteButton.setAttribute("role","button");noteButton.onclick=e=>{e.stopPropagation();toast(note);};noteButton.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();toast(note);}};}
-  img.addEventListener("error", () => iconError(img, h), { once: true });
+  if(noteButton){noteButton.setAttribute("role","button");noteButton.onclick=e=>{e.stopPropagation();el("noteModalTitle").textContent=(b.title||"书签")+" · 备注";el("noteModalBody").textContent=note;show("noteModal");};noteButton.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();noteButton.click();}};}
+  img.addEventListener("error", () => { if (b.icon && img.src !== iconSrc(h)) { img.src = iconSrc(h); img.addEventListener("error", () => iconError(img, h), { once: true }); } else iconError(img, h); }, { once: true });
   const state = document.createElement("span");
   state.className = "link-state " + (b.link_status || "");
   const label = b.link_checked_at && Date.now() - b.link_checked_at < 10 * 60 * 1000
@@ -452,7 +548,7 @@ el("content").addEventListener("contextmenu", (e) => {
 });
 function showBookmarkMenu(b,x,y) {
   showCtx(x, y, [
-    { label: "打开链接", onClick: () => window.open(b.url, "_blank") },
+    { label: "打开链接", onClick: () => openBookmark(b) },
     { label: "编辑", onClick: () => editBm(b) },
     { label: "刷新图标", onClick: () => refreshBmIcon(b) },
     { label: "删除", danger: true, onClick: () => delBm(b) },
@@ -473,10 +569,17 @@ el("catList").addEventListener("contextmenu", (e) => {
     { label: "删除", danger: true, onClick: () => delCat(c) },
   ]);
 });
-// 左键点击书签仍打开链接
+// 左键点击书签打开链接；编辑模式下点击卡片切换选中
 el("content").addEventListener("click", (e) => {
   const item = e.target.closest(".item");
-  if (item && item._bm && !EDIT_MODE && !(item._suppressClick>Date.now())) window.open(item._bm.url, "_blank");
+  if (!item || !item._bm) return;
+  if (EDIT_MODE) {
+    if (e.target.closest("button, input")) return;
+    const chk = item.querySelector(".bm-check");
+    if (chk) { chk.checked = !chk.checked; chk.onclick({ stopPropagation(){} }); }
+    return;
+  }
+  if (!(item._suppressClick>Date.now())) openBookmark(item._bm);
 });
 
 // ---------------- 拖拽：书签 & 分类 ----------------
@@ -513,7 +616,7 @@ el("groupTabs").addEventListener("drop", async (e) => {
 });
 
 el("content").addEventListener("dragover", (e) => {
-  if (!DRAG_BM) return;
+  if (!DRAG_BM || SEARCH_Q) return;
   const sec = e.target.closest(".sec");
   if (!sec) return;
   e.preventDefault(); clearDropHints(); sec.classList.add("drop-ok");
@@ -524,7 +627,7 @@ el("content").addEventListener("dragover", (e) => {
   }
 });
 el("content").addEventListener("drop", (e) => {
-  if (!DRAG_BM) return;
+  if (!DRAG_BM || SEARCH_Q) return;
   const sec = e.target.closest(".sec");
   if (!sec) return;
   e.preventDefault(); clearDropHints();
@@ -598,12 +701,16 @@ function editCat(c) {
   show("catModal"); el("catName").focus();
 }
 let CAT_DELETE_BUSY = false;
-function confirmCatDelete(c) {
-  el("catDeleteTitle").textContent = "删除分类";
-  el("catDeleteMessage").textContent = "删除分类「" + c.name + "」及其下 " + BMS.filter((b) => b.category_id === c.id).length + " 个书签？";
+function confirmBox(title, message, okText = "确认") {
+  el("catDeleteTitle").textContent = title;
+  el("catDeleteMessage").textContent = message;
+  el("catDeleteOk").textContent = okText;
   show("catDeleteModal");
   el("catDeleteCancel").focus();
   return new Promise((resolve) => { el("catDeleteModal")._resolve = resolve; });
+}
+function confirmCatDelete(c) {
+  return confirmBox("删除分类", "删除分类「" + c.name + "」及其下 " + BMS.filter((b) => b.category_id === c.id).length + " 个书签？", "确认删除");
 }
 function resolveCatDelete(ok) {
   const modal = el("catDeleteModal");
@@ -645,23 +752,23 @@ async function delCat(c) {
 // ---------------- 书签 ----------------
 function addBm() {
   el("bmTitle").textContent = "新建书签";
-  el("bmTitle_in").value = ""; el("bmUrl").value = ""; el("bmNote").value = "";
-  fillGroupSelect("bmGroup", GROUP); fillCatSelect("");
-  el("bmModal")._id = null; el("bmModal")._toCat = null; show("bmModal"); el("bmUrl").focus();
+  el("bmTitle_in").value = ""; el("bmUrl").value = ""; el("bmIcon").value = ""; el("bmNote").value = "";
+  fillGroupSelect("bmGroup", GROUP); fillCatSelect(ACTIVE_CAT !== "all" ? ACTIVE_CAT : "");
+  el("bmModal")._id = null; el("bmModal")._toCat = ACTIVE_CAT !== "all" ? ACTIVE_CAT : null; show("bmModal"); el("bmUrl").focus();
 }
 // 从分类行的「＋」进来：新书签直接归入该分类，并排在该分类最前
 function addBmTo(catId) {
   const cat = CATS.find((x) => x.id === catId);
   if (!cat) return addBm();
   el("bmTitle").textContent = "添加到「" + cat.name + "」";
-  el("bmTitle_in").value = ""; el("bmUrl").value = ""; el("bmNote").value = "";
+  el("bmTitle_in").value = ""; el("bmUrl").value = ""; el("bmIcon").value = ""; el("bmNote").value = "";
   fillGroupSelect("bmGroup", cat.group || GROUP); fillCatSelect(cat.id);
   el("bmModal")._id = null; el("bmModal")._toCat = cat.id;
   show("bmModal"); el("bmUrl").focus();
 }
 function editBm(b) {
   el("bmTitle").textContent = "编辑书签";
-  el("bmTitle_in").value = b.title || ""; el("bmUrl").value = b.url || ""; el("bmNote").value = b.note || "";
+  el("bmTitle_in").value = b.title || ""; el("bmUrl").value = b.url || ""; el("bmIcon").value = b.icon || ""; el("bmNote").value = b.note || "";
   fillGroupSelect("bmGroup", b.group || GROUP); fillCatSelect(b.category_id || "");
   el("bmModal")._id = b.id; el("bmModal")._toCat = null; show("bmModal");
 }
@@ -715,16 +822,16 @@ function show(id) { el(id).classList.add("show"); }
 function hide(id) { el(id).classList.remove("show"); }
 function openLogin() { el("pwd").value = ""; show("loginModal"); el("pwd").focus(); }
 async function needAuth() {
-  if (TOKEN) return;
+  if (TOKEN && AUTH_ROLE !== "readonly") return;
   openLogin();
   return new Promise((resolve) => { el("loginModal")._resolve = resolve; });
 }
 el("btnLogin").onclick = async () => {
-  if (TOKEN) {
+  const isAdmin = AUTH_ROLE === "admin" || (!!TOKEN && AUTH_ROLE !== "readonly");
+  if (isAdmin) {
     try { await callApi("/logout", { method: "POST" }); } catch {}
-    TOKEN = ""; localStorage.removeItem("bm_token"); updateLoginBtn(); toast("已退出");
+    TOKEN = ""; AUTH_ROLE = "guest"; localStorage.removeItem("bm_token"); updateLoginBtn(); toast("已退出");
     localStorage.removeItem("bm_snapshot");localStorage.removeItem("bm_offline");
-    if(navigator.serviceWorker) {const registration=await navigator.serviceWorker.getRegistration();registration?.active?.postMessage({type:"CLEAR_OFFLINE"});}
     setTimeout(() => location.reload(), 300);
   } else openLogin();
 };
@@ -732,7 +839,7 @@ el("loginCancel").onclick = () => { hide("loginModal"); resolveLogin(false); };
 el("loginOk").onclick = async () => {
   const r = await callApi("/login", { method: "POST", body: JSON.stringify({ password: el("pwd").value }) });
   if (r.ok) {
-    const j = await r.json(); TOKEN = j.token; localStorage.setItem("bm_token", TOKEN); updateLoginBtn(); hide("loginModal"); toast("登录成功"); resolveLogin(true);
+    const j = await r.json(); TOKEN = j.token; AUTH_ROLE = j.role || "admin"; localStorage.setItem("bm_token", TOKEN); updateLoginBtn(); hide("loginModal"); toast("登录成功"); resolveLogin(true);
   } else { toast("密码错误"); resolveLogin(false); }
 };
 el("pwd").addEventListener("keydown", (e) => { if (e.key === "Enter") el("loginOk").click(); });
@@ -767,6 +874,7 @@ el("bmSave").onclick = async () => {
   const payload = {
     title: el("bmTitle_in").value.trim() || url,
     url,
+    icon: el("bmIcon").value.trim() || null,
     category_id: el("bmCat").value || null,
     group: el("bmGroup").value,
     note: el("bmNote").value.trim() || null
@@ -836,7 +944,7 @@ function renderGroupManage() {
     del.className = "danger small"; del.textContent = "删除";
     del.onclick = async () => {
       if (GROUPS.length <= 1) return toast("至少保留一个分区");
-      if (!confirm(`删除分区「${g.name}」？其下分类和书签会移到「${groupName(GROUPS.find((x) => x.id !== g.id).id)}」`)) return;
+      if (!await confirmBox("删除分区", `删除分区「${g.name}」？其下分类和书签会移到「${groupName(GROUPS.find((x) => x.id !== g.id).id)}」`, "确认删除")) return;
       await needAuth();
       const r = await callApi("/groups/" + g.id, { method: "DELETE" });
       if (r.ok) { const j = await r.json(); if (GROUP === g.id) GROUP = j.fallback; localStorage.setItem("bm_group", GROUP); toast("已删除分区"); await loadData(); renderGroupManage(); }
@@ -933,24 +1041,26 @@ el("restoreFile").onchange = async (e) => {
   e.target.value = "";
 };
 el("btnWipe").onclick = async () => {
-  if (!confirm("确定清空全部分类和书签？此操作不可恢复，建议先备份！")) return;
+  if (!await confirmBox("清空全部数据", "确定清空全部分类和书签？此操作不可恢复，建议先备份！", "确认清空")) return;
   await needAuth();
   const r = await callApi("/data", { method: "DELETE" });
   if (r.ok) { toast("已清空"); ACTIVE_CAT = "all"; await loadData(); } else toast("清空失败");
 };
-el("btnRefreshIcons").onclick = async () => {
+async function doRefreshIcons(force) {
   await needAuth();
-  toast("正在更新图标…");
-  const r = await callApi("/icons/refresh", { method: "POST" });
+  toast(force ? "正在强制刷新全部图标…" : "正在补全缺失图标…");
+  const r = await callApi("/icons/refresh", { method: "POST", body: JSON.stringify({ force: !!force }) });
   if (r.ok) {
     const x = await r.json();
     const now = Date.now();
     BMS.forEach((b) => { const h = hostOf(b.url); if (h) ICON_BUST[h] = now; });
-    ICONS = {}; // 强制重新从服务端取
+    ICONS = {};
     render();
     toast(`图标更新：${x.cached}/${x.hosts}`);
   } else toast("更新失败");
-};
+}
+el("btnRefreshIcons").onclick = () => doRefreshIcons(false);
+el("btnForceIcons").onclick = () => doRefreshIcons(true);
 el("btnPwd").onclick = () => { el("pwdNew").value = ""; el("pwdNew2").value = ""; show("pwdModal"); el("pwdNew").focus(); };
 el("pwdCancel").onclick = () => hide("pwdModal");
 el("pwdOk").onclick = async () => {
@@ -1070,7 +1180,23 @@ el("search").addEventListener("input", (e) => {
 });
 el("searchClear").onclick = () => { el("search").value = ""; SEARCH_Q = ""; renderMain(); el("search").focus(); };
 function updateSearchClear() { const w = el("searchWrap"); if (w) w.classList.toggle("has-q", !!el("search").value); }
-el("search").addEventListener("keydown", (e) => { if (e.key === "Escape") { el("search").value = ""; SEARCH_Q = ""; updateSearchClear(); renderMain(); } });
+el("search").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { el("search").value = ""; SEARCH_Q = ""; KBD_IDX = -1; updateSearchClear(); renderMain(); return; }
+  const items = [...document.querySelectorAll("#content .item")];
+  if (!items.length) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    items.forEach((n) => n.classList.remove("kbd-active"));
+    KBD_IDX = e.key === "ArrowDown" ? (KBD_IDX + 1) % items.length : (KBD_IDX <= 0 ? items.length - 1 : KBD_IDX - 1);
+    const cur = items[KBD_IDX];
+    cur.classList.add("kbd-active");
+    cur.scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Enter" && SEARCH_Q) {
+    e.preventDefault();
+    const target = (KBD_IDX >= 0 && items[KBD_IDX]) ? items[KBD_IDX] : items[0];
+    if (target && target._bm) openBookmark(target._bm);
+  }
+});
 document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); el("search").focus(); el("search").select(); } });
 
 // ---------------- 检查更新 ----------------
@@ -1129,7 +1255,7 @@ loadAccess();
 checkUpdate(true);
 
 // 手机无需依赖右键和触摸拖拽：编辑按钮、移动分类与前后排序。
-el("btnEditMode").onclick=()=>{EDIT_MODE=!EDIT_MODE;document.body.classList.toggle("edit-mode",EDIT_MODE);el("btnEditMode").textContent=EDIT_MODE?"完成编辑":"编辑模式";};
+el("btnEditMode").onclick=()=>{EDIT_MODE=!EDIT_MODE;if(!EDIT_MODE)SELECTED_IDS.clear();document.body.classList.toggle("edit-mode",EDIT_MODE);el("btnEditMode").textContent=EDIT_MODE?"完成编辑":"编辑模式";updateBatchBar();render();};
 el("bmGroup").onchange=()=>fillCatSelect("");
 let metadataSeq=0,metadataTimer=0;
 async function fetchMetadata() {
@@ -1193,22 +1319,222 @@ el("btnStopLinks").onclick=()=>{stopLinkCheck=true;el("btnStopLinks").disabled=t
 el("bookmarklet").href="javascript:"+encodeURIComponent("(()=>{window.open("+JSON.stringify(location.origin+"/?add=")+"+encodeURIComponent(location.href)+'&title='+encodeURIComponent(document.title),'_blank')})()");
 const addParams=new URLSearchParams(location.search);
 if(addParams.has("add")){addBm();el("bmUrl").value=addParams.get("add")||"";el("bmTitle_in").value=addParams.get("title")||"";history.replaceState(null,"","/");setTimeout(fetchMetadata,700);}
-let installPrompt;
-window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;});
-let swRegistration;
-if("serviceWorker" in navigator)swRegistration=navigator.serviceWorker.register("/sw.js");
-el("btnInstall").onclick=async()=>{
-  try {
-    if(!swRegistration)return toast("当前浏览器未支持离线功能");
-    await swRegistration;const reg=await navigator.serviceWorker.ready;
-    const worker=reg.active;if(!worker)throw new Error("not ready");
-    const channel=new MessageChannel();const done=new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("timeout")),10000);channel.port1.onmessage=e=>{clearTimeout(timer);e.data.ok?resolve():reject(Error("cache failed"));};});
-    worker.postMessage({type:"ENABLE_OFFLINE",asset:"/app.js?v="+VERSION},[channel.port2]);await done;
-    localStorage.setItem("bm_offline","1");toast("已启用本机离线只读；可添加到主屏幕");
-    if(installPrompt){await installPrompt.prompt();installPrompt=null;}
-  }catch{toast("离线准备失败，请联网后重试");}
+
+// 主动清理旧版离线 Service Worker 与缓存，避免每次进入页面卡顿
+try {
+  localStorage.removeItem("bm_offline");
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.getRegistrations().then((regs) => {
+      regs.forEach((r) => r.unregister().catch(() => {}));
+    }).catch(() => {});
+  }
+  if ("caches" in window) {
+    caches.keys().then((keys) => {
+      keys.forEach((k) => caches.delete(k).catch(() => {}));
+    }).catch(() => {});
+  }
+} catch {}
+
+// ---------------- 排序切换（默认 / 常用 / 最近） ----------------
+function applySortMode(mode) {
+  SORT_MODE = ["default", "visits", "recent"].includes(mode) ? mode : "default";
+  try { localStorage.setItem("bm_sort", SORT_MODE); } catch {}
+  el("sortDefault").setAttribute("aria-pressed", String(SORT_MODE === "default"));
+  el("sortVisits").setAttribute("aria-pressed", String(SORT_MODE === "visits"));
+  el("sortRecent").setAttribute("aria-pressed", String(SORT_MODE === "recent"));
+  renderMain();
+}
+applySortMode(SORT_MODE);
+el("sortDefault").onclick = () => applySortMode("default");
+el("sortVisits").onclick = () => applySortMode("visits");
+el("sortRecent").onclick = () => applySortMode("recent");
+
+// ---------------- 批量操作 ----------------
+el("btnBatchAll").onclick = () => {
+  document.querySelectorAll("#content .item").forEach((node) => {
+    if (node._bm) SELECTED_IDS.add(node._bm.id);
+    node.classList.add("selected");
+    const chk = node.querySelector(".bm-check");
+    if (chk) chk.checked = true;
+  });
+  updateBatchBar();
 };
-window.addEventListener("offline",()=>toast("当前离线，可浏览缓存；修改需联网"));
+el("btnBatchNone").onclick = () => {
+  SELECTED_IDS.clear();
+  document.querySelectorAll("#content .item").forEach((node) => {
+    node.classList.remove("selected");
+    const chk = node.querySelector(".bm-check");
+    if (chk) chk.checked = false;
+  });
+  updateBatchBar();
+};
+function fillBatchMoveCats() {
+  const g = el("batchMoveGroup").value || GROUP;
+  const s = el("batchMoveCat");
+  s.innerHTML = `<option value="">（未分类）</option>`;
+  for (const c of sortedCats().filter((x) => x.group === g)) {
+    s.insertAdjacentHTML("beforeend", `<option value="${c.id}">${esc(c.name)}</option>`);
+  }
+}
+el("batchMoveGroup").onchange = fillBatchMoveCats;
+el("btnBatchMove").onclick = async () => {
+  if (!SELECTED_IDS.size) return toast("请先选择书签");
+  await needAuth();
+  fillGroupSelect("batchMoveGroup", GROUP);
+  fillBatchMoveCats();
+  el("batchMoveSummary").textContent = `将把已选的 ${SELECTED_IDS.size} 个书签移动到：`;
+  show("batchMoveModal");
+};
+el("batchMoveCancel").onclick = () => hide("batchMoveModal");
+el("batchMoveOk").onclick = async () => {
+  await needAuth();
+  const group = el("batchMoveGroup").value;
+  const category_id = el("batchMoveCat").value || null;
+  const ids = [...SELECTED_IDS];
+  const r = await callApi("/bookmarks/batch", { method: "POST", body: JSON.stringify({ action: "move", ids, group, category_id }) });
+  if (r.ok) {
+    hide("batchMoveModal");
+    SELECTED_IDS.clear();
+    updateBatchBar();
+    toast("已批量移动 " + ids.length + " 个书签");
+    await loadData(true);
+  } else toast("批量移动失败");
+};
+el("btnBatchDelete").onclick = async () => {
+  if (!SELECTED_IDS.size) return toast("请先选择书签");
+  if (!await confirmBox("批量删除书签", `确定删除已选的 ${SELECTED_IDS.size} 个书签？此操作不可恢复。`, "确认删除")) return;
+  await needAuth();
+  const ids = [...SELECTED_IDS];
+  const r = await callApi("/bookmarks/batch", { method: "POST", body: JSON.stringify({ action: "delete", ids }) });
+  if (r.ok) {
+    SELECTED_IDS.clear();
+    updateBatchBar();
+    toast("已删除 " + ids.length + " 个书签");
+    await loadData(true);
+  } else toast("批量删除失败");
+};
+
+// ---------------- 浏览器书签 HTML 导入 ----------------
+let PARSED_HTML_ITEMS = [];
+function parseNetscapeBookmarks(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const items = [];
+  function walk(dl, catName) {
+    if (!dl) return;
+    for (const child of dl.children) {
+      if (child.tagName !== "DT") continue;
+      const h3 = child.querySelector(":scope > H3");
+      const subDl = child.querySelector(":scope > DL");
+      const a = child.querySelector(":scope > A");
+      if (h3 && subDl) {
+        const nextCat = h3.textContent.trim();
+        walk(subDl, nextCat === "书签栏" || nextCat === "Bookmarks Bar" || nextCat === "收藏夹栏" ? catName : nextCat);
+      } else if (a) {
+        const href = a.getAttribute("href") || "";
+        if (/^https?:\/\//i.test(href)) {
+          items.push({ categoryName: catName || "导入书签", title: a.textContent.trim() || href, url: href });
+        }
+      }
+    }
+  }
+  const rootDl = doc.querySelector("DL");
+  if (rootDl) walk(rootDl, "");
+  if (!items.length) {
+    doc.querySelectorAll("a[href]").forEach((a) => {
+      const href = a.getAttribute("href") || "";
+      if (/^https?:\/\//i.test(href)) items.push({ categoryName: "导入书签", title: a.textContent.trim() || href, url: href });
+    });
+  }
+  return items;
+}
+el("btnImportHtml").onclick = () => el("importHtmlFile").click();
+el("importHtmlFile").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  const text = await f.text();
+  PARSED_HTML_ITEMS = parseNetscapeBookmarks(text);
+  if (!PARSED_HTML_ITEMS.length) return toast("未解析到有效的 HTTP(S) 书签");
+  const catCount = new Set(PARSED_HTML_ITEMS.map((x) => x.categoryName)).size;
+  el("importHtmlSummary").textContent = `已解析 ${PARSED_HTML_ITEMS.length} 个书签，涉及 ${catCount} 个文件夹分类。`;
+  fillGroupSelect("importHtmlGroup", GROUP);
+  show("importHtmlModal");
+};
+el("importHtmlCancel").onclick = () => hide("importHtmlModal");
+el("importHtmlOk").onclick = async () => {
+  await needAuth();
+  const btn = el("importHtmlOk");
+  btn.disabled = true; btn.textContent = "导入中…";
+  try {
+    const r = await callApi("/bookmarks/import", {
+      method: "POST",
+      body: JSON.stringify({
+        group: el("importHtmlGroup").value,
+        items: PARSED_HTML_ITEMS,
+        skipDuplicates: el("importHtmlDedup").checked
+      })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      hide("importHtmlModal");
+      toast(`导入成功：新增 ${j.imported} 条，跳过 ${j.skipped} 条`);
+      await loadData(true);
+    } else toast(j.error || "导入失败");
+  } finally {
+    btn.disabled = false; btn.textContent = "开始导入";
+  }
+};
+
+// ---------------- 重复网址检测 ----------------
+function openDupCheck() {
+  const groups = new Map();
+  for (const b of sortedBms()) {
+    const k = normUrlKey(b.url);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(b);
+  }
+  const dups = [...groups.entries()].filter(([, arr]) => arr.length > 1);
+  const box = el("dupList");
+  box.innerHTML = "";
+  if (!dups.length) {
+    el("dupSummary").textContent = "太棒了！当前没有检测到重复网址。";
+    el("dupDeleteOk").disabled = true;
+    show("dupModal");
+    return;
+  }
+  el("dupDeleteOk").disabled = false;
+  const extraCount = dups.reduce((s, [, arr]) => s + arr.length - 1, 0);
+  el("dupSummary").textContent = `共发现 ${dups.length} 组重复网址（多余 ${extraCount} 条），勾选需要删除的条目：`;
+  for (const [key, arr] of dups) {
+    const div = document.createElement("div"); div.className = "dup-group";
+    div.innerHTML = `<div class="dup-url">${esc(key)}</div>`;
+    arr.forEach((b, idx) => {
+      const cat = CATS.find((c) => c.id === b.category_id);
+      const row = document.createElement("div"); row.className = "dup-row";
+      row.innerHTML = `<input type="checkbox" class="dup-chk" value="${esc(b.id)}" data-idx="${idx}" ${idx > 0 ? "checked" : ""} id="dup-${esc(b.id)}" /><label for="dup-${esc(b.id)}">${esc(b.title || b.url)}</label><span class="dup-tag">${esc(groupName(b.group))} / ${esc(cat ? cat.name : "未分类")}</span>`;
+      div.appendChild(row);
+    });
+    box.appendChild(div);
+  }
+  show("dupModal");
+}
+el("btnCheckDups").onclick = openDupCheck;
+el("dupClose").onclick = () => hide("dupModal");
+el("dupSelectExtra").onclick = () => {
+  el("dupList").querySelectorAll(".dup-chk").forEach((chk) => { chk.checked = Number(chk.dataset.idx) > 0; });
+};
+el("dupDeleteOk").onclick = async () => {
+  const ids = [...el("dupList").querySelectorAll(".dup-chk:checked")].map((c) => c.value);
+  if (!ids.length) return toast("请先勾选要删除的重复项");
+  await needAuth();
+  const r = await callApi("/bookmarks/batch", { method: "POST", body: JSON.stringify({ action: "delete", ids }) });
+  if (r.ok) {
+    toast("已清理 " + ids.length + " 条重复书签");
+    await loadData(true);
+    openDupCheck();
+  } else toast("清理失败");
+};
+
+el("noteModalClose").onclick = () => hide("noteModal");
 // 仅隐藏检测提示，不删除服务端检查记录，也不重绘整页。
 setInterval(()=>{
   const now=Date.now();

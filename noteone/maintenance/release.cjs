@@ -29,7 +29,8 @@ async function main(){
  }
  // 等候正式入口传播；未确认部署就不发布。
  let live=false;for(let i=0;i<8;i++){const r=await fetch('https://book.090803.xyz/api/version?release='+Date.now(),{signal:AbortSignal.timeout(15000)});if(r.ok&&(await r.json()).version===tag){live=true;break;}await new Promise(resolve=>setTimeout(resolve,3000));}if(!live)throw Error('Live version not verified: '+tag);
- const token=fs.readFileSync('D:/api/GitHubAPI.md','utf8').match(/github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9]+/)?.[0];if(!token)throw Error('GitHub credential not found');
+ const ghFile=['D:/api/docs/GitHubAPI.md','D:/api/GitHubAPI.md'].find(p=>fs.existsSync(p));
+ const token=ghFile&&fs.readFileSync(ghFile,'utf8').match(/github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9]+/)?.[0];if(!token)throw Error('GitHub credential not found');
  const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json'};
  async function gh(p,method='GET',body){const r=await fetch('https://api.github.com/repos/'+repo+p,{method,headers:{...headers,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(60000)});const j=await r.json();if(!r.ok)throw Error('GitHub '+r.status+' '+j.message);return j;}
  const meta=await gh(''),ref=await gh('/git/ref/heads/'+meta.default_branch),parent=await gh('/git/commits/'+ref.object.sha);

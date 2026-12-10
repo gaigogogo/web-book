@@ -13,7 +13,7 @@
 // ---------------------------------------------------------------------------
 
 const PUBLIC = new Set(["categories", "bookmarks", "icon", "health"]);
-const APP_VERSION = "v4.13-noteone";                  // 语义版本，对应 GitHub 上的发行版
+const APP_VERSION = "v4.14-noteone";                  // 语义版本，对应 GitHub 上的发行版
 const REPO_VERSION_URL = "https://raw.githubusercontent.com/gaigogogo/web-book/main/noteone/version.json";
 
 // --------------------------- 基础工具 ---------------------------
@@ -117,36 +117,51 @@ function b64urlDecode(s) {
   return decodeURIComponent(escape(atob(s)));
 }
 
-async function makeToken(pwd) {
-  const exp = Date.now() + 7 * 86400000;
-  const p = b64url({ exp });
+async function makeToken(pwd, role = "admin", ttlMs = 7 * 86400000) {
+  const exp = Date.now() + ttlMs;
+  const p = b64url({ exp, role });
   const sig = await hmac(p, pwd);
   return p + "." + sig;
 }
 
-async function verifyToken(tok, pwd) {
+async function verifyTokenPayload(tok, pwd) {
   try {
     const [p, sig] = tok.split(".");
-    if (!p || !sig) return false;
+    if (!p || !sig) return null;
     const expect = await hmac(p, pwd);
-    if (sig !== expect) return false;
-    const { exp } = JSON.parse(b64urlDecode(p));
-    return exp > Date.now();
+    if (sig !== expect) return null;
+    const data = JSON.parse(b64urlDecode(p));
+    if (!data || !(data.exp > Date.now())) return null;
+    return { role: data.role === "readonly" ? "readonly" : "admin" };
   } catch {
-    return false;
+    return null;
   }
 }
 
-async function requireAuth(req, env) {
+async function verifyToken(tok, pwd) {
+  return !!(await verifyTokenPayload(tok, pwd));
+}
+
+async function getAuth(req, env) {
   const stored = await getStoredPwd(env);
   const pwd = getPwd(env, stored);
   const auth = req.headers.get("authorization") || "";
   const m = auth.match(/^Bearer\s+(.+)$/i);
-  if (m && (await verifyToken(m[1], pwd))) return true;
+  if (m) {
+    const payload = await verifyTokenPayload(m[1], pwd);
+    if (payload) return payload;
+  }
   const cookie = req.headers.get("cookie") || "";
   const cm = cookie.match(/(?:^|;\s*)token=([^;]+)/);
-  if (cm && (await verifyToken(cm[1], pwd))) return true;
-  return false;
+  if (cm) {
+    const payload = await verifyTokenPayload(cm[1], pwd);
+    if (payload) return payload;
+  }
+  return null;
+}
+
+async function requireAuth(req, env) {
+  return !!(await getAuth(req, env));
 }
 
 // base64（UTF-8 安全），用于邮件附件
@@ -411,7 +426,7 @@ async function maybeFetchIcon(env, host) {
   }
 }
 
-async function refreshAllIcons(env) {
+async function refreshAllIcons(env, force = false) {
   const bms = await getBms(env);
   const hosts = [...new Set(bms.map((b) => {
     try { return new URL(b.url).host; } catch { return null; }
@@ -419,7 +434,7 @@ async function refreshAllIcons(env) {
   const map = await getIcons(env);
   let n = 0;
   for (const h of hosts) {
-    if (map[h]) { n++; continue; }
+    if (!force && map[h]) { n++; continue; }
     const du = (await fetchIcon(h)) || letterIcon(h);
     map[h] = du;
     n++;
@@ -528,7 +543,7 @@ const worker = {
         if (keyParam) {
           if (safeEqual(keyParam, acc.key)) {
             const pwd = getPwd(env, await getStoredPwd(env));
-            const token = await makeToken(pwd);
+            const token = await makeToken(pwd, "readonly", 30 * 86400000);
             return new Response(null, {
               status: 302,
               headers: {
@@ -594,8 +609,8 @@ const worker = {
       const stored = await getStoredPwd(env);
       const pwd = getPwd(env, stored);
       if (!body.password || body.password !== pwd) return json({ error: "密码错误" }, 401);
-      const token = await makeToken(pwd);
-      return json({ ok: true, token }, 200, {
+      const token = await makeToken(pwd, "admin");
+      return json({ ok: true, token, role: "admin" }, 200, {
         "set-cookie": authCookie(token, 7 * 86400, url.protocol === "https:"),
       });
     }
@@ -616,12 +631,19 @@ const worker = {
     }
 
     // 访问锁开启时：所有 /api 数据接口（含只读）都必须已通过验证
-    // 访问锁关闭时：只读接口公开，写入 / 敏感接口仍需登录
+    // 访问锁关闭时：只读接口公开，写入 / 敏感接口仍需管理员密码登录
+    // 免密链接签发的 readonly 令牌仅允许只读与访问统计，写入与敏感接口返回 403
     const acc = await getAccess(env);
+    const isVisitOnly = head === "bookmarks" && parts[2] === "visit" && method === "POST";
     const isWrite = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
-    const sensitive = ["backup", "backup-email", "restore", "data", "icons", "access", "password"];
-    if (acc.gate || isWrite || sensitive.includes(head)) {
-      if (!(await requireAuth(request, env))) return json({ error: "unauthorized" }, 401);
+    const sensitive = ["backup", "backup-email", "restore", "data", "access", "password"];
+    const adminRequired = (!isVisitOnly && isWrite) || sensitive.includes(head);
+    const auth = await getAuth(request, env);
+    if (acc.gate || adminRequired) {
+      if (!auth) return json({ error: "unauthorized" }, 401);
+      if (adminRequired && auth.role !== "admin") {
+        return json({ error: "当前为免密只读访问，修改数据请先使用管理员密码登录" }, 403);
+      }
     }
 
     if (head === "url-metadata" && method === "POST") {
@@ -658,7 +680,7 @@ const worker = {
         getBms(env),
         getSite(env),
       ]);
-      const data = { version: 3, groups, categories, bookmarks, site };
+      const data = { version: 3, groups, categories, bookmarks, site, authRole: auth ? auth.role : (acc.gate ? "guest" : "public") };
       if (url.searchParams.get("icons") === "1") data.icons = await getIcons(env);
       const body = JSON.stringify(data);
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
@@ -732,6 +754,101 @@ const worker = {
         const g = groupOf(url.searchParams.get("group"));
         return json(g ? bms.filter((b) => b.group === g) : bms);
       }
+      if (parts[1] === "batch" && method === "POST") {
+        const body = await readBody(request);
+        const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map(String))] : [];
+        if (!ids.length) return json({ error: "ids required" }, 400);
+        const bms = await getBms(env);
+        const idSet = new Set(ids);
+        if (body.action === "delete") {
+          const remaining = bms.filter((b) => !idSet.has(b.id));
+          await setBms(env, remaining);
+          return json({ ok: true, deleted: bms.length - remaining.length });
+        }
+        if (body.action === "move") {
+          let updated = 0;
+          for (const b of bms) {
+            if (!idSet.has(b.id)) continue;
+            if (typeof body.group === "string" && body.group) b.group = body.group;
+            if (body.category_id !== undefined) b.category_id = body.category_id || null;
+            updated++;
+          }
+          await setBms(env, bms);
+          return json({ ok: true, updated });
+        }
+        return json({ error: "invalid action" }, 400);
+      }
+      if (parts[1] === "import" && method === "POST") {
+        const body = await readBody(request);
+        const items = Array.isArray(body.items) ? body.items : [];
+        if (!items.length) return json({ error: "没有可导入的书签" }, 400);
+        const targetGroup = (typeof body.group === "string" && body.group) ? body.group : "personal";
+        const skipDuplicates = body.skipDuplicates !== false;
+        const normUrl = (u) => {
+          try {
+            const p = new URL(String(u).trim());
+            if (!/^https?:$/i.test(p.protocol)) return null;
+            return (p.protocol.toLowerCase() + "//" + p.host.toLowerCase() + p.pathname.replace(/\/+$/, "") + p.search);
+          } catch { return null; }
+        };
+        const [cats, bms] = await Promise.all([getCats(env), getBms(env)]);
+        const existingUrls = new Set(bms.map((b) => normUrl(b.url)).filter(Boolean));
+        const catMap = new Map();
+        for (const c of cats) {
+          if (c.group === targetGroup) catMap.set(c.name.trim().toLowerCase(), c.id);
+        }
+        let maxCatSort = cats.reduce((m, c) => Math.max(m, c.sort || 0), 0);
+        let maxBmSort = bms.reduce((m, b) => Math.max(m, b.sort || 0), 0);
+        let imported = 0, skipped = 0, categoriesCreated = 0;
+        const now = Date.now();
+        for (const item of items.slice(0, 3000)) {
+          const nu = normUrl(item && item.url);
+          if (!nu) { skipped++; continue; }
+          if (skipDuplicates && existingUrls.has(nu)) { skipped++; continue; }
+          existingUrls.add(nu);
+          let categoryId = null;
+          const rawCat = String((item && item.categoryName) || "").trim();
+          if (rawCat) {
+            const key = rawCat.toLowerCase();
+            if (catMap.has(key)) {
+              categoryId = catMap.get(key);
+            } else {
+              categoryId = crypto.randomUUID();
+              maxCatSort += 1;
+              cats.push({ id: categoryId, name: rawCat.slice(0, 60), sort: maxCatSort, group: targetGroup, created_at: now });
+              catMap.set(key, categoryId);
+              categoriesCreated++;
+            }
+          }
+          maxBmSort += 1;
+          bms.push({
+            id: crypto.randomUUID(),
+            category_id: categoryId,
+            title: String((item && item.title) || item.url).trim().slice(0, 120),
+            url: String(item.url).trim(),
+            icon: null,
+            note: item && item.note ? String(item.note).trim().slice(0, 500) : null,
+            sort: maxBmSort,
+            group: targetGroup,
+            visits: 0,
+            last_visit_at: null,
+            created_at: now,
+          });
+          imported++;
+        }
+        if (categoriesCreated > 0) await setCats(env, cats);
+        if (imported > 0) await setBms(env, bms);
+        return json({ ok: true, imported, skipped, categoriesCreated });
+      }
+      if (parts[1] && parts[2] === "visit" && method === "POST") {
+        const bms = await getBms(env);
+        const b = bms.find((x) => x.id === parts[1]);
+        if (!b) return json({ error: "not found" }, 404);
+        b.visits = (Number(b.visits) || 0) + 1;
+        b.last_visit_at = Date.now();
+        await setBms(env, bms);
+        return json({ ok: true, visits: b.visits, last_visit_at: b.last_visit_at });
+      }
       if (method === "POST") {
         const body = await readBody(request);
         if (!body.url) return json({ error: "url required" }, 400);
@@ -765,11 +882,11 @@ const worker = {
         const bms = await getBms(env);
         const b = bms.find((x) => x.id === id);
         if (!b) return json({ error: "not found" }, 404);
-        for (const f of ["title", "url", "icon", "note", "sort"]) {
+        for (const f of ["title", "url", "icon", "sort"]) {
           if (body[f] != null) b[f] = f === "sort" ? Number(body[f]) : body[f];
         }
         if (body.category_id !== undefined) b.category_id = body.category_id; // 允许显式置 null
-        if (body.note === null) b.note = null;
+        if (body.note !== undefined) b.note = body.note ? String(body.note) : null;
         if(body.url !== undefined) {delete b.link_status;delete b.link_http_status;delete b.link_checked_at;}
         if (typeof body.group === "string" && body.group) b.group = body.group;
         await setBms(env, bms);
@@ -906,7 +1023,7 @@ const worker = {
             hasIcon: !!du && !String(du).startsWith("data:image/svg"),
           });
         }
-        const r = await refreshAllIcons(env);
+        const r = await refreshAllIcons(env, !!body?.force);
         return json({ ok: true, ...r });
       }
     }

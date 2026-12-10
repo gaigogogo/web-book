@@ -4,8 +4,6 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="theme-color" content="#111217" />
-<link rel="manifest" href="/manifest.webmanifest" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
 <link rel="apple-touch-icon" href="/pwa-icon.png" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%94%96%3C/text%3E%3C/svg%3E" />
 <title>书签中心</title>
@@ -298,10 +296,44 @@ body{font-family:var(--font-ui);-webkit-font-smoothing:auto}
 html[data-density="compact"] .item .t{font-size:13px}
 @media(max-width:700px){.item .t{font-size:14px}.bm-host{font-size:11px}.tabs button{font-size:13px}html[data-density="compact"] .item .t{font-size:13px}}
 </style>
+<style id="ui-polish">
+  .readonly-badge{font-size:10px;color:var(--work);border:1px solid rgba(255,159,67,.35);background:rgba(255,159,67,.1);padding:2px 6px;border-radius:4px;flex:none}
+  .item.kbd-active{border-color:var(--acc);background:var(--surface-hover);box-shadow:0 0 0 2px rgba(10,132,255,.3),0 8px 24px #0002;transform:translateY(-1px)}
+  .bm-check{display:none;flex:none;width:16px;height:16px;accent-color:var(--acc);cursor:pointer;margin:0}
+  body.edit-mode .bm-check{display:inline-block}
+  .item.selected{border-color:var(--acc);background:rgba(10,132,255,.12)}
+  .bm-visits{font-size:10px;color:var(--subtle);margin-left:auto;flex:none}
+  .batch-bar{display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;margin-bottom:16px;background:var(--panel);border:1px solid var(--acc);border-radius:12px;box-shadow:0 6px 20px #0003}
+  .batch-bar.show{display:flex}
+  .batch-bar .batch-info{font-size:13px;font-weight:500;margin-right:auto}
+  .bar-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
+  .setting-group{margin-bottom:14px;padding:4px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+  .setting-group-title{font-size:11px;font-weight:600;letter-spacing:.8px;color:var(--subtle);margin:14px 2px 6px;text-transform:uppercase}
+  .setting-group .setting{padding:10px 0}
+  .setting-actions{display:flex;gap:6px;flex-wrap:wrap;flex:none}
+  .dup-list{max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:10px;margin:10px 0}
+  .dup-group{padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+  .dup-url{font-size:12px;font-weight:600;color:var(--acc);word-break:break-all;margin-bottom:6px}
+  .dup-row{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px}
+  .dup-row label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+  .dup-tag{font-size:10px;color:var(--mut);background:var(--panel2);padding:1px 6px;border-radius:4px;flex:none}
+  .note-popover-body{white-space:pre-wrap;word-break:break-word;line-height:1.65;font-size:13px;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:8px 0 12px;max-height:45vh;overflow:auto}
+  @media(max-width:700px){
+    .side{display:flex!important;flex-direction:row!important;width:100%!important;padding:8px 12px!important;border-right:none!important;border-bottom:1px solid var(--line)!important;overflow-x:auto!important;overflow-y:hidden!important;gap:6px;flex:none;scrollbar-width:none;background:var(--sidebar)!important}
+    .side::-webkit-scrollbar{display:none}
+    .side h2,.side .ghost.small{display:none!important}
+    #catList{display:flex;flex-direction:row;align-items:center;gap:6px;flex-wrap:nowrap}
+    .cat{flex:none;margin:0!important;padding:5px 11px!important;border-radius:999px!important;border:1px solid var(--line)!important;background:var(--panel);gap:6px!important}
+    .cat .cat-symbol,.cat .add,.cat-tools{display:none!important}
+    .cat .name{padding-right:0!important;font-size:12px!important}
+    .cat .cnt{font-size:10px!important;padding:1px 5px!important}
+    .bar-controls{width:100%;justify-content:space-between;margin-left:0}
+  }
+</style>
 </head>
 <body>
 <header>
-  <div class="brand"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m13 2-9 12h7l-1 8 10-13h-7z"/></svg></span><h1 id="siteName">书签中心</h1><span class="platform-badge">EdgeOne</span></div>
+  <div class="brand"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m13 2-9 12h7l-1 8 10-13h-7z"/></svg></span><h1 id="siteName">书签中心</h1><span class="platform-badge">EdgeOne</span><span class="readonly-badge" id="readonlyBadge" hidden>只读</span></div>
   <div class="tabs" id="groupTabs">
     <button data-g="personal" class="active">个人</button>
     <button data-g="work">工作</button>
@@ -328,7 +360,21 @@ html[data-density="compact"] .item .t{font-size:13px}
       <h3 id="curTitle">全部</h3>
       <span class="count" id="curCount"></span>
       <span class="spacer"></span>
-      <div class="view-control"><span class="view-label">视图密度</span><div class="segmented" role="group" aria-label="书签视图密度"><button id="viewCards" type="button" aria-pressed="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="4" height="4" rx=".6"/><rect x="10" y="2" width="4" height="4" rx=".6"/><rect x="2" y="10" width="4" height="4" rx=".6"/><rect x="10" y="10" width="4" height="4" rx=".6"/></svg>精致卡片</button><button id="viewCompact" type="button" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M2 6h12M2 10h12"/></svg>极简胶囊</button></div></div>
+      <div class="bar-controls">
+        <div class="segmented" role="group" aria-label="书签排序方式">
+          <button id="sortDefault" type="button" aria-pressed="true">默认</button>
+          <button id="sortVisits" type="button" aria-pressed="false">常用</button>
+          <button id="sortRecent" type="button" aria-pressed="false">最近</button>
+        </div>
+        <div class="view-control"><span class="view-label">视图密度</span><div class="segmented" role="group" aria-label="书签视图密度"><button id="viewCards" type="button" aria-pressed="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="4" height="4" rx=".6"/><rect x="10" y="2" width="4" height="4" rx=".6"/><rect x="2" y="10" width="4" height="4" rx=".6"/><rect x="10" y="10" width="4" height="4" rx=".6"/></svg>精致卡片</button><button id="viewCompact" type="button" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M2 6h12M2 10h12"/></svg>极简胶囊</button></div></div>
+      </div>
+    </div>
+    <div class="batch-bar" id="batchBar">
+      <span class="batch-info" id="batchInfo">已选 0 项</span>
+      <button class="small" id="btnBatchAll" type="button">全选当前</button>
+      <button class="small" id="btnBatchNone" type="button">取消选择</button>
+      <button class="small primary" id="btnBatchMove" type="button">批量移动</button>
+      <button class="small danger" id="btnBatchDelete" type="button">批量删除</button>
     </div>
     <div id="content"></div>
   </main>
@@ -339,7 +385,7 @@ html[data-density="compact"] .item .t{font-size:13px}
   <span class="dot">·</span>
   <a id="siteUrl" href="https://www.090803.xyz" target="_blank" rel="noopener">www.090803.xyz</a>
   <span class="dot">·</span>
-  <span id="siteVer">v4.13 · EdgeOne</span>
+  <span id="siteVer">v4.14 · EdgeOne</span>
   <span class="dot">·</span>
   <a id="repoLink" href="https://github.com/gaigogogo/web-book" target="_blank" rel="noopener">GitHub 更新</a>
   <div class="appearance-control"><label for="themeSelect">外观</label><select id="themeSelect" aria-label="选择界面外观"><option value="sonoma">暗夜磨砂</option><option value="titanium">深空黑钛</option><option value="studio">纯净银白</option></select></div>
@@ -352,65 +398,72 @@ html[data-density="compact"] .item .t{font-size:13px}
     <button class="ghost" id="btnCloseSettings">✕</button>
   </div>
   <div class="drawer-body">
-    <div class="setting"><div><label>检查网址</label><small>优先检查未检或过期项；正常/失效结果保留24小时，待确认保留1小时。404/410为失效，超时等为待确认。</small><div id="linkCheckInfo" aria-live="polite"></div><button id="btnRecheckLinks" class="small">重新检查全部</button><button id="btnStopLinks" class="small" hidden>暂停</button></div><button id="btnCheckLinks" class="small">继续检查</button></div>
-    <div class="setting"><div><label>主屏幕与离线访问</label><small>安装后保留本机页面及书签快照；离线只读，退出登录清理离线页面。iPad：Safari 分享 → 添加到主屏幕。</small></div><button id="btnInstall" class="small">启用离线</button></div>
-    <div class="setting"><div><label>快速添加小工具</label><small>把下面链接拖到电脑书签栏，浏览网页时点击可收录</small><a id="bookmarklet" style="color:var(--acc)">保存到导航站</a></div></div>
-    <div class="setting">
-      <div><label>本地缓存</label><small>再次打开先显示缓存；修改内容后可手动同步最新数据</small></div>
-      <button class="small" id="btnRefreshData">刷新数据</button>
+    <div class="setting-group-title">效率与工具</div>
+    <div class="setting-group">
+      <div class="setting"><div><label>检查网址</label><small>优先检查未检或过期项；正常/失效保留24小时，待确认保留1小时。</small><div id="linkCheckInfo" aria-live="polite"></div><div class="setting-actions" style="margin-top:6px"><button id="btnRecheckLinks" class="small">重新检查全部</button><button id="btnStopLinks" class="small" hidden>暂停</button></div></div><button id="btnCheckLinks" class="small">继续检查</button></div>
+      <div class="setting"><div><label>重复网址检测</label><small>扫描站内相同链接，支持批量清理多余项</small></div><button class="small" id="btnCheckDups">扫描重复</button></div>
+      <div class="setting"><div><label>更新图标</label><small>补全缺失图标或全部强制重新抓取</small></div><div class="setting-actions"><button class="small" id="btnRefreshIcons">补全图标</button><button class="primary small" id="btnForceIcons">强制刷新</button></div></div>
+      <div class="setting"><div><label>快速添加小工具</label><small>拖到电脑书签栏，浏览网页时点击可收录</small><a id="bookmarklet" style="color:var(--acc)">保存到导航站</a></div></div>
     </div>
-    <div class="setting">
-      <div><label>站点信息</label><small>名称、作者、网址，显示在首页底部</small></div>
-      <button class="small" id="btnEditSite">编辑</button>
-    </div>
-    <div class="setting">
-      <div><label>分区管理</label><small>添加 / 删除「个人区 / 工作区」等分组</small></div>
-    </div>
-    <div id="groupList" style="margin:0 0 8px"></div>
-    <div style="display:flex;gap:8px;margin-bottom:14px">
-      <input id="newGroupName" placeholder="新分区名称" style="flex:1;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:7px 10px;font:inherit" />
-      <button class="primary small" id="btnAddGroup">+ 添加</button>
-    </div>
-    <small style="display:block;color:var(--mut);margin:-6px 0 14px;line-height:1.6">提示：在书签上按住拖动，可把它拖到顶部分区标签（改分区）或拖到某个分类区（改分类，并随其所在分区移动）。下方分区列表可按住拖动排序。</small>
-    <div class="setting" style="border-top:1px solid var(--line)">
-      <div><label>更新图标</label><small>抓取所有书签的 favicon，失败保持占位</small></div>
-      <button class="primary small" id="btnRefreshIcons">更新</button>
-    </div>
-    <div class="setting">
-      <div><label>备份数据</label><small>导出 JSON 到本地</small></div>
-      <button class="small" id="btnBackup">备份</button>
-    </div>
-    <div class="setting">
-      <div><label>备份到邮箱</label><small>把备份 JSON 作为附件发到你的邮箱</small></div>
-      <div style="display:flex;gap:6px;align-items:center">
-        <input id="bakEmail" placeholder="收件邮箱" style="width:170px;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:5px 8px;font:inherit;outline:none" />
-        <button class="small" id="btnBackupEmail">发送</button>
+
+    <div class="setting-group-title">数据与导入备份</div>
+    <div class="setting-group">
+      <div class="setting">
+        <div><label>本地缓存</label><small>再次打开先显示缓存；修改内容后可手动同步最新数据</small></div>
+        <button class="small" id="btnRefreshData">刷新数据</button>
+      </div>
+      <div class="setting">
+        <div><label>导入浏览器书签 (HTML)</label><small>支持 Chrome / Edge / Safari 导出的书签 HTML</small></div>
+        <button class="small" id="btnImportHtml">选择文件</button>
+      </div>
+      <div class="setting">
+        <div><label>备份与恢复 (JSON)</label><small>导出本站完整 JSON 或从备份文件恢复</small></div>
+        <div class="setting-actions"><button class="small" id="btnBackup">导出</button><button class="small" id="btnRestore">恢复</button></div>
+      </div>
+      <div class="setting">
+        <div><label>备份到邮箱</label><small>把备份 JSON 作为附件发到你的邮箱</small><div style="display:flex;gap:6px;align-items:center;margin-top:6px"><input id="bakEmail" placeholder="收件邮箱" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:5px 8px;font:inherit;outline:none" /><button class="small" id="btnBackupEmail">发送</button></div></div>
       </div>
     </div>
-    <div class="setting">
-      <div><label>恢复数据</label><small>从 JSON 文件恢复分类、书签、图标</small></div>
-      <button class="small" id="btnRestore">恢复</button>
+
+    <div class="setting-group-title">站点与分区</div>
+    <div class="setting-group">
+      <div class="setting">
+        <div><label>站点信息</label><small>名称、作者、网址，显示在首页底部</small></div>
+        <button class="small" id="btnEditSite">编辑</button>
+      </div>
+      <div class="setting" style="border-bottom:none;padding-bottom:6px">
+        <div><label>分区管理</label><small>添加 / 删除 / 拖动排序分组</small></div>
+      </div>
+      <div id="groupList" style="margin:0 0 8px"></div>
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <input id="newGroupName" placeholder="新分区名称" style="flex:1;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:7px 10px;font:inherit" />
+        <button class="primary small" id="btnAddGroup">+ 添加</button>
+      </div>
     </div>
-    <div class="setting">
-      <div><label>站点密码</label><small>修改登录密码</small></div>
-      <button class="small" id="btnPwd">修改</button>
-    </div>
-    <div class="setting">
-      <div><label>访问密码锁</label><small>开启后进站需先输入密码；关闭则公开只读</small></div>
-      <button class="small" id="btnGate">访问锁</button>
-    </div>
-    <div class="setting">
-      <div><label>免密访问密钥</label><small>生成长密钥，用带密钥的链接可直接进站</small></div>
-      <button class="small" id="btnAccessKey">管理</button>
-    </div>
-    <div class="setting">
-      <div><label>关于 / 更新</label><small>当前版本与 GitHub 更新检查</small></div>
-      <button class="small" id="btnCheckUpdate">检查更新</button>
-    </div>
-    <div id="updateInfo" class="upd-info" style="display:none"></div>
-    <div class="setting">
-      <div><label>清空全部</label><small>删除所有分类和书签，建议先备份</small></div>
-      <button class="danger small" id="btnWipe">清空</button>
+
+    <div class="setting-group-title">安全与系统</div>
+    <div class="setting-group">
+      <div class="setting">
+        <div><label>站点密码</label><small>修改管理员登录密码</small></div>
+        <button class="small" id="btnPwd">修改</button>
+      </div>
+      <div class="setting">
+        <div><label>访问密码锁</label><small>开启后进站需先输入密码；关闭则公开只读</small></div>
+        <button class="small" id="btnGate">访问锁</button>
+      </div>
+      <div class="setting">
+        <div><label>免密访问密钥</label><small>生成长密钥，免密链接仅可只读访问</small></div>
+        <button class="small" id="btnAccessKey">管理</button>
+      </div>
+      <div class="setting">
+        <div><label>关于 / 更新</label><small>当前版本与 GitHub 更新检查</small></div>
+        <button class="small" id="btnCheckUpdate">检查更新</button>
+      </div>
+      <div id="updateInfo" class="upd-info" style="display:none;margin-top:6px"></div>
+      <div class="setting">
+        <div><label>清空全部</label><small>删除所有分类和书签，建议先备份</small></div>
+        <button class="danger small" id="btnWipe">清空</button>
+      </div>
     </div>
   </div>
 </div>
@@ -449,7 +502,8 @@ html[data-density="compact"] .item .t{font-size:13px}
   <div class="box">
     <h3 id="bmTitle">新建书签</h3>
     <div class="field"><label>标题</label><input id="bmTitle_in" placeholder="标题" /></div>
-    <div class="field"><label>URL</label><input id="bmUrl" placeholder="https://" /><button id="btnFetchTitle" type="button" class="small">获取标题与图标</button><small id="metadataStatus" aria-live="polite"></small></div>
+    <div class="field"><label>URL</label><input id="bmUrl" placeholder="https://" /><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button id="btnFetchTitle" type="button" class="small">获取标题与图标</button><small id="metadataStatus" aria-live="polite"></small></div></div>
+    <div class="field"><label>自定义图标 URL（可选，留空自动抓取）</label><input id="bmIcon" placeholder="https://example.com/favicon.ico 或留空" /></div>
     <div class="field"><label>分类</label><select id="bmCat"></select></div>
     <div class="field"><label>归属</label><select id="bmGroup"></select></div>
     <div class="field"><label>备注</label><textarea id="bmNote" placeholder="可选"></textarea></div>
@@ -483,6 +537,55 @@ html[data-density="compact"] .item .t{font-size:13px}
 </div>
 
 <input id="restoreFile" type="file" accept="application/json" hidden />
+<input id="importHtmlFile" type="file" accept=".html,.htm,text/html" hidden />
+
+<!-- 浏览器书签 HTML 导入 -->
+<div class="modal" id="importHtmlModal">
+  <div class="box">
+    <h3>导入浏览器书签 (HTML)</h3>
+    <p id="importHtmlSummary" style="font-size:13px;color:var(--mut);margin:0 0 12px"></p>
+    <div class="field"><label>导入到分区</label><select id="importHtmlGroup"></select></div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:12px">
+      <input type="checkbox" id="importHtmlDedup" checked style="width:auto;accent-color:var(--acc)" />
+      跳过已存在的重复网址
+    </label>
+    <div class="row"><button id="importHtmlCancel" class="ghost">取消</button><button id="importHtmlOk" class="primary">开始导入</button></div>
+  </div>
+</div>
+
+<!-- 重复网址检测 -->
+<div class="modal" id="dupModal">
+  <div class="box" style="width:540px">
+    <h3>重复网址检测</h3>
+    <p id="dupSummary" style="font-size:12px;color:var(--mut);margin:0 0 8px"></p>
+    <div id="dupList" class="dup-list"></div>
+    <div class="row">
+      <button id="dupSelectExtra" class="ghost small" style="margin-right:auto">自动勾选多余项</button>
+      <button id="dupClose" class="ghost">关闭</button>
+      <button id="dupDeleteOk" class="danger">删除所选</button>
+    </div>
+  </div>
+</div>
+
+<!-- 批量移动书签 -->
+<div class="modal" id="batchMoveModal">
+  <div class="box">
+    <h3>批量移动书签</h3>
+    <p id="batchMoveSummary" style="font-size:13px;color:var(--mut);margin:0 0 12px"></p>
+    <div class="field"><label>目标分区</label><select id="batchMoveGroup"></select></div>
+    <div class="field"><label>目标分类</label><select id="batchMoveCat"></select></div>
+    <div class="row"><button id="batchMoveCancel" class="ghost">取消</button><button id="batchMoveOk" class="primary">确认移动</button></div>
+  </div>
+</div>
+
+<!-- 备注查看 -->
+<div class="modal" id="noteModal">
+  <div class="box">
+    <h3 id="noteModalTitle">书签备注</h3>
+    <div id="noteModalBody" class="note-popover-body"></div>
+    <div class="row"><button id="noteModalClose" class="primary">关闭</button></div>
+  </div>
+</div>
 
 <!-- 站点信息编辑 -->
 <div class="modal" id="siteModal">
@@ -506,7 +609,7 @@ html[data-density="compact"] .item .t{font-size:13px}
 
 <div class="ctx" id="ctxMenu"></div>
 
-<script src="app.js?v=202610241142"></script>
+<script src="app.js?v=202612101637"></script>
 </body>
 </html>
 
