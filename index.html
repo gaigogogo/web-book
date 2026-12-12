@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#111217" />
+<link rel="apple-touch-icon" href="./pwa-icon.png" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%94%96%3C/text%3E%3C/svg%3E" />
+<title>Web Book · 在线演示站</title>
+<script>try{var p=localStorage;document.documentElement.dataset.theme=p.getItem('bm_theme')||'sonoma';document.documentElement.dataset.density=p.getItem('bm_density')||'cards';if('serviceWorker'in navigator)navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister();});});if('caches'in window)caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k);});});}catch{}</script>
+<!-- 尽早发出首屏数据请求（不等 app.js 下载执行），省一个往返 -->
+<script src="./demo-mock.js"></script>
+<script>window.__boot = fetch("/api/bootstrap?icons=1", { credentials: "same-origin" }).catch(function(){ return new Response(null, { status: 599 }); });</script>
+<style>
+  :root{ --bg:#111217; --panel:#181a20; --panel2:#20232a; --line:#2a2e37; --tx:#e8eaed; --mut:#8b929d; --acc:#4f8cff; --acc2:#3b6fd4; --danger:#ff5d5d; --ok:#3ecf8e; --work:#ff9f43; }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--tx);font:13px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden;display:flex;flex-direction:column}
+  a{color:inherit;text-decoration:none}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--tx);padding:6px 10px;border-radius:8px;transition:.15s;white-space:nowrap}
+  button:hover{border-color:var(--acc);background:#252830}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+  button.primary:hover{background:var(--acc2)}
+  button.danger{color:var(--danger);border-color:#5a2a2a}
+  button.danger:hover{background:#3a1d1d}
+  button.ghost{background:transparent}
+  button.small{padding:4px 8px;font-size:12px;border-radius:6px}
+
+  header{height:48px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel);flex:none}
+  header h1{font-size:15px;margin:0;font-weight:600;display:flex;align-items:center;gap:8px}
+  .spacer{flex:1}
+  .tabs{display:flex;gap:4px;background:var(--panel2);padding:3px;border-radius:10px}
+  .tabs button{border:none;background:transparent;padding:5px 14px;border-radius:7px;font-size:13px;color:var(--mut)}
+  .tabs button.active{background:var(--acc);color:#fff}
+
+  .layout{display:flex;flex:1;min-height:0}
+  .foot{height:34px;flex:none;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--panel);border-top:1px solid var(--line);color:var(--mut);font-size:12px}
+  .foot .dot{opacity:.5}
+  .foot a{color:var(--acc)}
+  .side{width:170px;flex:none;border-right:1px solid var(--line);background:var(--panel);padding:10px 0;overflow:auto;display:flex;flex-direction:column}
+  .side h2{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin:0 14px 8px}
+  .cat{display:flex;align-items:center;gap:8px;padding:7px 14px;cursor:pointer;color:var(--mut);border-left:2px solid transparent}
+  .cat:hover{background:var(--panel2);color:var(--tx)}
+  .cat.active{color:var(--tx);background:var(--panel2);border-left-color:var(--acc)}
+  .cat .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+  .cat .cnt{font-size:11px;background:var(--panel2);border:1px solid var(--line);padding:1px 6px;border-radius:999px}
+  .cat.active .cnt{background:var(--acc);color:#fff;border-color:var(--acc)}
+  .cat .add{flex:none;width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:14px;line-height:1;padding:0;border:1px solid var(--line);background:var(--panel2);color:var(--mut);border-radius:6px;cursor:pointer;opacity:.5;transition:.12s}
+  .cat:hover .add,.cat.active .add,.cat .add:focus-visible{opacity:1}
+  .cat .add:hover{background:var(--acc);border-color:var(--acc);color:#fff}
+  .cat.active .add:hover{background:#fff;border-color:#fff;color:var(--acc)}
+  .resizer{width:5px;flex:none;cursor:col-resize;background:transparent;margin-left:-3px;z-index:8}
+  .resizer:hover{background:var(--acc)}
+
+  main{flex:1;overflow:auto;padding:18px 22px}
+  .bar{display:flex;align-items:center;gap:10px;margin-bottom:14px;position:sticky;top:0;background:var(--bg);z-index:5;padding:4px 0}
+  .bar h3{margin:0;font-size:15px;font-weight:600}
+  .bar .count{color:var(--mut);font-size:12px}
+
+  .sec{margin-bottom:18px}
+  .sec-head{display:flex;align-items:center;gap:10px;margin:0 0 8px}
+  .sec-head h4{margin:0;font-size:14px;font-weight:600;color:var(--tx);display:flex;align-items:center;gap:8px}
+  .sec-head .count{color:var(--mut);font-size:11px;background:var(--panel);border:1px solid var(--line);padding:1px 7px;border-radius:999px}
+  .items{display:flex;flex-wrap:wrap;gap:8px}
+  .item{display:inline-flex;align-items:center;gap:8px;width:180px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:grab;transition:.12s}
+  .item:hover{background:var(--panel2);border-color:var(--acc);transform:translateY(-1px)}
+  .item.dragging{opacity:.45;cursor:grabbing}
+  .item img{width:18px;height:18px;flex:none;object-fit:contain;border-radius:3px}
+  .item .icon-wrap{position:relative;display:inline-flex;flex:none;width:18px;height:18px}
+  .item .note-mark{position:absolute;right:-6px;top:-7px;width:12px;height:12px;border-radius:50%;background:#ff9f43;color:#241500;border:1px solid var(--panel);box-shadow:0 0 0 1px #0003;cursor:help;text-align:center;font:bold 9px/11px sans-serif}
+  .item .note-mark::after{content:attr(data-note);position:absolute;left:12px;top:-5px;z-index:20;display:none;min-width:150px;max-width:260px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--tx);font-size:12px;line-height:1.4;white-space:normal;box-shadow:0 6px 18px #0008;pointer-events:none}
+  .item .note-mark:hover::after,.item .note-mark:focus-visible::after{display:block}
+  .item .add{flex:none;width:18px;height:18px;margin-left:6px;display:flex;align-items:center;justify-content:center;font-size:16px;line-height:1;padding:0;border:1px solid var(--line);background:var(--panel2);color:var(--mut);border-radius:6px;cursor:pointer;opacity:0;transition:.12s}
+  .item:hover .add,.item:focus-within .add,.item .add:focus-visible{opacity:1}
+  .item .add:hover{background:var(--acc);border-color:var(--acc);color:#fff}
+  .item .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;flex:1;min-width:0}
+  .edit-tools{display:none;gap:4px;margin-top:4px;width:100%}
+  .cat-tools{display:none;gap:3px;width:100%;flex-wrap:wrap}
+  body.edit-mode .cat{flex-wrap:wrap}
+  body.edit-mode .cat-tools{display:flex}
+  body.edit-mode .item{flex-wrap:wrap;cursor:default}
+  body.edit-mode .edit-tools{display:flex}
+  .edit-tools button{padding:4px 6px;font-size:12px}
+  .link-state{font-size:11px;color:var(--mut)}
+  .link-state.broken{color:var(--danger)}
+  .sec.drop-ok{outline:2px dashed var(--acc);outline-offset:-3px;border-radius:10px;background:var(--panel2)}
+  .tabs button.drop-ok{background:var(--acc);color:#fff;outline:2px dashed #fff;outline-offset:-3px}
+  .item.drop-before{box-shadow:inset 0 3px 0 0 var(--acc)}
+  .item.drop-after{box-shadow:inset 0 -3px 0 0 var(--acc)}
+  .cat.drop-before{border-top:2px solid var(--acc)}
+  .cat.drop-after{border-bottom:2px solid var(--acc)}
+  .item img{width:18px;height:18px;flex:none;object-fit:contain;border-radius:3px}
+  .item .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;flex:1;min-width:0}
+  .empty{color:var(--mut);padding:30px 0;font-size:13px}
+
+  .ctx{position:fixed;min-width:140px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 8px 28px #000a;display:none;z-index:95}
+  .ctx.show{display:block}
+  .ctx-item{padding:8px 12px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--tx);display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .ctx-item:hover{background:var(--panel2)}
+  .ctx-item.danger{color:var(--danger)}
+  .ctx-item.has-sub .ctx-arrow{color:var(--mut);font-size:11px}
+  .ctx-sub{display:block;left:0;top:0;margin:0}
+  .ctx-sep{height:1px;background:var(--line);margin:5px 4px}
+
+  .drawer{position:fixed;inset:0 0 0 auto;width:320px;max-width:88vw;background:var(--panel);border-left:1px solid var(--line);transform:translateX(100%);transition:.2s;z-index:60;display:flex;flex-direction:column}
+  .drawer.show{transform:translateX(0)}
+  .drawer-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+  .drawer-head h3{margin:0;font-size:15px;flex:1}
+  .drawer-body{flex:1;overflow:auto;padding:12px 16px 20px}
+  .setting{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .setting:last-child{border-bottom:none}
+  .setting>div{flex:1}
+  .setting label{font-size:13px;font-weight:500;display:block;margin-bottom:2px}
+  .setting small{font-size:11px;color:var(--mut)}
+
+  .modal{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;z-index:70}
+  .modal.show{display:flex}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;width:440px;max-width:92vw;max-height:92vh;overflow:auto}
+  .box h3{margin:0 0 14px;font-size:15px}
+  .field{margin-bottom:12px}
+  .field label{display:block;color:var(--mut);font-size:12px;margin-bottom:5px}
+  .field input,.field select,.field textarea{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:8px 10px;font:inherit}
+  .field textarea{resize:vertical;min-height:60px}
+  .row{display:flex;gap:10px;justify-content:flex-end;margin-top:8px}
+
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:9px 16px;border-radius:10px;opacity:0;transition:.25s;pointer-events:none;z-index:90;font-size:13px}
+  .toast.show{opacity:1}
+
+  .search{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:6px 26px 6px 10px;font:inherit;outline:none}
+  .search:focus{border-color:var(--acc)}
+  .search::placeholder{color:var(--mut)}
+  mark{background:rgba(79,140,255,.32);color:inherit;border-radius:3px;padding:0 1px}
+  .upd-info{font-size:12px;color:var(--mut);line-height:1.6;margin:-4px 0 12px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+  .upd-info a{color:var(--acc)}
+
+  /* ---------- 整体细节优化 ---------- */
+  :root{color-scheme:dark}
+  *::-webkit-scrollbar{width:10px;height:10px}
+  *::-webkit-scrollbar-thumb{background:#2f3440;border-radius:999px;border:2px solid transparent;background-clip:content-box}
+  *::-webkit-scrollbar-thumb:hover{background:#3a4150;background-clip:content-box}
+  *::-webkit-scrollbar-track{background:transparent}
+  button,.cat,.item,.tabs button{-webkit-tap-highlight-color:transparent;user-select:none}
+  button:focus-visible,.cat:focus-visible,.item:focus-visible,.search:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+  .item{box-shadow:0 1px 2px #0004}
+  .item:hover{box-shadow:0 6px 18px #0007}
+  .empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:48px 16px;color:var(--mut)}
+  .empty::before{content:"🗂️";font-size:20px;opacity:.75}
+  .items .empty{display:block;padding:10px 0}
+  .items .empty::before{content:none}
+  .toast{box-shadow:0 10px 34px #0008;max-width:82vw;text-align:center}
+  .search-wrap{position:relative;display:flex;align-items:center;width:190px}
+  .search-clear{position:absolute;right:5px;display:none;border:none;background:transparent;color:var(--mut);padding:2px 5px;border-radius:6px;line-height:1;font-size:12px;cursor:pointer}
+  .search-clear:hover{color:var(--tx);background:var(--panel2)}
+  .search-wrap.has-q .search-clear{display:block}
+  .skel-head{height:14px;width:130px;border-radius:6px;background:var(--panel2);margin-bottom:10px}
+  .skel-item{width:180px;height:34px;border-radius:8px;background:var(--panel2)}
+  .skel-sec{animation:skelPulse 1.2s ease-in-out infinite}
+  @keyframes skelPulse{0%,100%{opacity:.5}50%{opacity:.95}}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+  .grp-row{display:flex;align-items:center;gap:8px;padding:8px 10px;margin-bottom:6px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+  .grp-row.dragging{opacity:.5}
+  .grp-row.drop-before{box-shadow:inset 0 2px 0 0 var(--acc)}
+  .grp-row.drop-after{box-shadow:inset 0 -2px 0 0 var(--acc)}
+  .grp-drag{cursor:grab;color:var(--mut);font-size:14px;line-height:1;user-select:none}
+  .grp-drag:active{cursor:grabbing}
+  .grp-row .grp-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}
+
+  @media (max-width:700px){
+    /* 头部换行：标题+按钮一行；分区标签一行；搜索整行 */
+    header{flex-wrap:wrap;height:auto;padding:8px 10px;row-gap:8px;column-gap:8px}
+    header h1{font-size:14px;flex:1 1 auto;min-width:0}
+    .spacer{display:none}
+    #btnSettings,#btnEditMode,#btnAddBm,#btnLogin{order:1}
+    .tabs{flex:1 1 100%;order:2;overflow-x:auto}
+    .search-wrap{flex:1 1 100%;order:3;width:100%}
+
+    /* 布局改竖向：分类变顶部横向滚动胶囊条 */
+    .layout{flex-direction:column}
+    .resizer{display:none}
+    .side{display:none}
+    .side::-webkit-scrollbar{display:none}
+    .side h2{display:none}
+    .cat{width:auto;flex:none;padding:6px 12px;border-left:none;border:1px solid var(--line);border-radius:999px;color:var(--mut);justify-content:center}
+    .cat .name{display:block}
+    .cat .cnt{margin-left:6px}
+    .cat.active{background:var(--acc);border-color:var(--acc);color:#fff}
+    .cat.active .cnt{background:#fff;color:var(--acc);border-color:#fff}
+    .cat .add{opacity:1;width:16px;height:16px;font-size:13px}
+
+    main{padding:12px 12px}
+    .bar{margin-bottom:10px}
+    .bar h3{font-size:14px}
+
+    /* 书签两列撑满 */
+    .items{gap:8px}
+    .item{width:auto;flex:1 1 calc(50% - 4px);min-height:38px}
+    .item .add{opacity:1;width:16px;height:16px;font-size:14px}
+  }
+</style>
+<style id="edgeone-design">
+  :root{--bg:#0b0f17;--panel:rgba(27,36,53,.66);--panel2:#1b2537;--line:rgba(173,192,218,.12);--tx:#edf2fa;--mut:#94a3b8;--acc:#0a84ff;--acc2:#3399ff;--surface-hover:#23324a;--subtle:#63738a;--header:rgba(13,20,33,.88);--sidebar:rgba(12,23,40,.76);--icon-bg:linear-gradient(180deg,#33415699,#202b3c88);--canvas:radial-gradient(ellipse at 4% 0%,#0a84ff12,transparent 55%),radial-gradient(ellipse at 100% 25%,#6554d10a,transparent 60%);color-scheme:dark}
+  html[data-theme="titanium"]{--bg:#09090b;--panel:#18181cbd;--panel2:#242429;--line:#ffffff12;--tx:#f4f4f6;--mut:#a1a1aa;--acc:#d9dfed;--acc2:#fff;--surface-hover:#27272e;--subtle:#767680;--header:#0d0d10e8;--sidebar:#101014c9;--icon-bg:linear-gradient(180deg,#ffffff18,#ffffff08);--canvas:radial-gradient(ellipse at 50% 0%,#7877c610,transparent 55%)}
+  html[data-theme="studio"]{--bg:#f5f5f7;--panel:#ffffffde;--panel2:#eef0f4;--line:#14243c16;--tx:#1d2638;--mut:#617083;--acc:#0879e7;--acc2:#0062bf;--surface-hover:#fff;--subtle:#8490a1;--header:#ffffffeb;--sidebar:#f8f9fce8;--icon-bg:linear-gradient(180deg,#fafbff,#e9eef5);--canvas:radial-gradient(ellipse at 20% 0%,#0a84ff08,transparent 60%);color-scheme:light}
+  body{background:var(--bg);background-image:var(--canvas);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+  [hidden]{display:none!important}
+  header{height:64px;padding:0 22px;gap:18px;background:var(--header);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border-bottom:1px solid var(--line);z-index:30}
+  .brand{display:flex;align-items:center;gap:10px;flex:none;min-width:0}
+  .brand-emblem{width:34px;height:34px;display:grid;place-items:center;flex:none;border-radius:10px;background:var(--icon-bg);border:1px solid var(--line);box-shadow:inset 0 1px #ffffff1a;color:#ffc645}
+  .brand-emblem svg{width:19px;height:19px}
+  header h1{font-size:15px;letter-spacing:-.35px;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+  .platform-badge{color:var(--mut);font-size:10px;letter-spacing:.3px;border:1px solid var(--line);padding:2px 5px;border-radius:4px;flex:none}
+  button{border-radius:9px;padding:8px 12px;background:var(--panel);color:var(--mut);box-shadow:inset 0 1px #ffffff0b;transition:background .16s,border-color .16s,color .16s}
+  button:hover{background:var(--surface-hover);color:var(--tx);border-color:var(--line)}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff;box-shadow:inset 0 1px #ffffff30,0 2px 5px #0002}
+  html[data-theme="titanium"] button.primary{color:#101014}
+  button.ghost{background:var(--panel)}
+  header button{font-size:13px;flex:none;min-height:36px}
+  .tabs{gap:2px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow-x:auto;max-width:40%;flex-shrink:1;scrollbar-width:none}
+  .tabs button{color:var(--mut);font-size:13px;padding:6px 13px;box-shadow:none;min-height:30px}
+  .tabs button.active{background:var(--acc);color:#fff;box-shadow:inset 0 1px #ffffff20,0 1px 4px #0003}
+  html[data-theme="titanium"] .tabs button.active{color:#101014}
+  .search-wrap{width:clamp(180px,19vw,340px);min-width:130px;flex:0 1 340px}
+  .search{height:38px;padding:8px 45px 8px 34px;background:var(--panel);border-radius:10px;font-size:13px;color:var(--tx)}
+  .search-wrap::before{content:"⌕";position:absolute;left:12px;font-size:23px;color:var(--subtle);pointer-events:none}
+  .search-wrap::after{content:"⌘ K";position:absolute;right:11px;border:1px solid var(--line);padding:0 4px;border-radius:4px;font:10px/18px ui-monospace,monospace;color:var(--subtle);pointer-events:none}
+  .search-wrap.has-q::after{display:none}.search-clear{right:8px;color:var(--mut)}
+  .side{width:230px;padding:22px 13px;background:var(--sidebar);border-right:1px solid var(--line)}
+  .side h2{font-size:11px;font-weight:600;letter-spacing:1.3px;margin:0 12px 12px;color:var(--subtle);display:flex;justify-content:space-between}
+  .cat{position:relative;gap:10px;border:1px solid transparent;border-radius:10px;padding:10px 12px;margin:3px 0;color:var(--mut)}
+  .cat:hover{background:var(--panel);color:var(--tx)}
+  .cat.active{border-color:#0a84ff30;background:#0a84ff23;color:var(--tx);box-shadow:inset 0 1px #ffffff0c}
+  html[data-theme="titanium"] .cat.active{background:#ffffff0c;border-color:var(--line)}
+  .cat-symbol{width:17px;height:17px;flex:none;opacity:.8;display:inline-flex}.cat-symbol svg{width:100%;height:100%}
+  .cat .name{font-size:13px}.cat .cnt{border:none;background:var(--panel2);color:var(--mut);font-size:11px;padding:2px 7px;border-radius:6px}
+  .cat.active .cnt{background:var(--acc);color:#fff}.cat .add{position:absolute;right:39px;opacity:0;box-shadow:none}
+  .cat:hover .add,.cat .add:focus-visible{opacity:1}.cat .name{padding-right:8px}
+  .side .ghost.small{width:calc(100% - 12px);margin:20px 6px 0!important;border:1px dashed #0a84ff66;background:transparent;color:var(--mut);padding:10px;font-size:12px}
+  .resizer{width:4px;margin-left:-3px;opacity:.35}
+  main{padding:30px 36px 38px;background:transparent;scroll-behavior:smooth;scroll-padding-top:90px}
+  .bar{min-height:58px;gap:14px;align-items:center;margin-bottom:28px;padding:0 0 24px;position:relative;background:transparent;border-bottom:1px solid var(--line);z-index:5}
+  .bar h3{font-size:24px;line-height:1.2;letter-spacing:-.65px}.bar .count{color:var(--mut);font-size:12px;white-space:nowrap}
+  .view-control{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
+  .view-label{font-size:11px;color:var(--subtle)}
+  .segmented{display:inline-flex;gap:3px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:11px}
+  .segmented button{border:0;background:transparent;box-shadow:none;padding:5px 10px;font-size:12px;min-height:29px;display:flex;gap:5px;align-items:center}
+  .segmented button[aria-pressed="true"]{background:var(--acc);color:#fff;box-shadow:0 1px 4px #0002}
+  html[data-theme="titanium"] .segmented button[aria-pressed="true"]{color:#101014}
+  .segmented svg{width:13px;height:13px}
+  .sec{margin-bottom:32px}.sec-head{gap:10px;margin:0 0 14px}.sec-head h4{font-size:14px;font-weight:600;letter-spacing:-.2px}
+  .sec-head .count{font-size:10px;padding:2px 8px;background:var(--panel);border:1px solid var(--line);border-radius:20px;color:var(--mut)}
+  .items{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+  .item{position:relative;display:flex;align-items:center;width:auto;min-width:0;min-height:80px;gap:13px;padding:16px;border-radius:17px;border:1px solid var(--line);background:var(--panel);box-shadow:inset 0 1px #ffffff18,0 3px 12px #00000012;transition:transform .16s,border-color .16s,background .16s;overflow:visible}
+  .item:hover{background:var(--surface-hover);border-color:#0a84ff55;box-shadow:inset 0 1px #ffffff23,0 8px 24px #0002;transform:translateY(-1px);z-index:8}
+  .item .icon-wrap{width:40px;height:40px;border:1px solid var(--line);background:var(--icon-bg);box-shadow:inset 0 1px #ffffff28;border-radius:11px;align-items:center;justify-content:center}
+  .item img{width:22px;height:22px;border-radius:4px;object-fit:contain}
+  .bm-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;padding-right:7px}
+  .item .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;white-space:normal;overflow-wrap:anywhere;flex:none;font-size:13px;line-height:1.3;font-weight:550;letter-spacing:-.15px}
+  .bm-host{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:10px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--subtle)}
+  .item .add{position:absolute;right:7px;top:29px;margin:0;width:17px;height:21px;font-size:14px;opacity:0;border:0;background:transparent}
+  .item .note-mark{width:15px;height:15px;top:-6px;right:-5px;line-height:13px;font-size:10px;background:#ff9f0a;color:#211500;border:2px solid var(--bg);box-shadow:0 1px 3px #0006}
+  .item .note-mark::after{left:18px;top:14px;min-width:180px;max-width:250px;background:var(--panel2);box-shadow:0 6px 20px #0004;font-weight:400;color:var(--tx);border-color:var(--line);font-size:12px;z-index:120}
+  .link-state{position:absolute;right:12px;bottom:3px;font-size:9px;line-height:12px;cursor:help;color:var(--mut)}
+  .link-state.broken{color:var(--danger)}
+  .edit-tools{gap:4px}.edit-tools button{font-size:11px;min-height:28px;padding:3px 7px}
+  body.edit-mode .item{padding-bottom:10px}.cat-tools button{font-size:10px}
+  html[data-density="compact"] .items{grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:8px}
+  html[data-density="compact"] .item{min-height:38px;padding:7px 10px;border-radius:9px;gap:8px}
+  html[data-density="compact"] .item .icon-wrap{width:22px;height:22px;border:0;box-shadow:none;background:transparent;border-radius:5px}
+  html[data-density="compact"] .item img{width:17px;height:17px}
+  html[data-density="compact"] .bm-host{display:none}
+  html[data-density="compact"] .bm-copy{padding-right:9px}
+  html[data-density="compact"] .item .t{display:block;-webkit-line-clamp:unset;line-clamp:unset;white-space:nowrap;overflow-wrap:normal;font-size:12px}
+  html[data-density="compact"] .item .add{top:8px;right:4px}
+  html[data-density="compact"] .item .note-mark{width:12px;height:12px;font-size:8px;line-height:10px;top:-4px;right:-4px;border-width:1px}
+  html[data-density="compact"] .link-state{position:static;font-size:9px;flex:none}
+  .foot{height:auto;min-height:38px;gap:9px;padding:6px 18px;background:var(--header);border-color:var(--line);font-size:11px;flex-wrap:wrap;color:var(--subtle)}
+  .appearance-control{display:flex;align-items:center;gap:7px;margin-left:auto}.appearance-control label{font-size:11px;color:var(--mut)}
+  #themeSelect{font:11px/1.4 inherit;background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:4px 8px;max-width:150px}
+  .drawer{width:370px;background:var(--header);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);box-shadow:-8px 0 30px #0002}.drawer-head h3{font-size:16px}
+  .box{background:var(--bg);border-color:var(--line);box-shadow:0 24px 90px #0007;border-radius:18px}.modal{background:#0008;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+  .field input,.field select,.field textarea{background:var(--panel);color:var(--tx);border-color:var(--line)}
+  .ctx{background:var(--header);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 10px 30px #0004}.ctx-item:hover{background:var(--panel2)}
+  .skel-item{width:auto;height:80px;border-radius:17px}.items .empty{grid-column:1/-1}.empty{font-size:13px}
+  .item:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+  @media(min-width:701px) and (max-width:1250px){header{height:auto;min-height:64px;padding:12px 18px;gap:10px;flex-wrap:wrap}.tabs{max-width:calc(100% - 280px)}.search-wrap{flex:1;max-width:none}.side{width:200px}main{padding:26px 24px}.bar h3{font-size:22px}.view-label{display:none}}
+  @media(max-width:700px){header{height:auto;gap:8px;padding:12px;flex-wrap:wrap}.brand{flex:1;order:0}.brand-emblem{width:29px;height:29px}.platform-badge{font-size:9px}header h1{font-size:14px;max-width:calc(100vw - 220px)}header button{font-size:11px;padding:7px 9px;min-height:32px}.tabs{order:2;max-width:100%;flex:1 1 100%;border-radius:10px}.tabs button{flex:1;padding:5px 12px;font-size:12px;min-height:28px}.search-wrap{order:3;flex:1 1 100%;width:100%;max-width:none}.search{height:36px}.side,.resizer{display:none!important}.layout{flex-direction:column}main{padding:20px 14px 24px}.bar{gap:7px;flex-wrap:wrap;padding-bottom:16px;margin-bottom:22px;min-height:48px}.bar h3{font-size:21px}.bar .count{font-size:10px}.bar .spacer{display:none}.view-control{width:100%;margin-top:8px;justify-content:flex-end}.view-label{display:none}.segmented button{font-size:11px;padding:4px 9px;min-height:25px}.sec{margin-bottom:25px}.sec-head{margin-bottom:11px}.items{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.item{padding:12px 10px;min-height:72px;gap:9px;border-radius:13px}.item .icon-wrap{width:32px;height:32px;border-radius:9px}.item img{width:19px;height:19px}.item .t{font-size:12px}.bm-host{font-size:9px}.item .add{display:none}.item .note-mark{width:13px;height:13px;font-size:8px;line-height:11px}.foot{padding:8px 12px;font-size:10px;gap:6px}.appearance-control{margin-left:0}.appearance-control label{display:none}#themeSelect{font-size:10px;padding:3px 5px}.view-control .segmented{padding:3px}.edit-tools{gap:3px;flex-wrap:wrap}.edit-tools button{font-size:10px;padding:4px 6px}html[data-density="compact"] .items{grid-template-columns:repeat(2,minmax(0,1fr))}html[data-density="compact"] .item{min-height:37px;gap:6px;padding:7px 8px}.skel-item{height:72px;border-radius:13px}}
+</style>
+<style id="readable-typography">
+:root{--font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue","PingFang SC","Hiragino Sans GB","Segoe UI","Microsoft YaHei",Arial,sans-serif;--subtle:#a0aec0;--mut:#b0bccd}
+html[data-theme="titanium"]{--subtle:#a1a1aa;--mut:#b8b8c2}
+html[data-theme="studio"]{--subtle:#626c7b;--mut:#536071}
+body{font-family:var(--font-ui);-webkit-font-smoothing:auto}
+.item .t{font-family:var(--font-ui);font-size:15px;font-weight:600;line-height:1.45;letter-spacing:normal}
+.bm-host{font-family:var(--font-ui);font-size:12px;line-height:1.45;letter-spacing:normal;color:var(--subtle)}
+.bm-copy{gap:5px}.cat .name,.tabs button{font-size:14px}.sec-head h4{font-size:15px}
+html[data-density="compact"] .item .t{font-size:13px}
+@media(max-width:700px){.item .t{font-size:14px}.bm-host{font-size:11px}.tabs button{font-size:13px}html[data-density="compact"] .item .t{font-size:13px}}
+</style>
+<style id="ui-polish">
+  .readonly-badge{font-size:10px;color:var(--work);border:1px solid rgba(255,159,67,.35);background:rgba(255,159,67,.1);padding:2px 6px;border-radius:4px;flex:none}
+  .item.kbd-active{border-color:var(--acc);background:var(--surface-hover);box-shadow:0 0 0 2px rgba(10,132,255,.3),0 8px 24px #0002;transform:translateY(-1px)}
+  .bm-check{display:none;flex:none;width:16px;height:16px;accent-color:var(--acc);cursor:pointer;margin:0}
+  body.edit-mode .bm-check{display:inline-block}
+  .item.selected{border-color:var(--acc);background:rgba(10,132,255,.12)}
+  .bm-visits{font-size:10px;color:var(--subtle);margin-left:auto;flex:none}
+  .batch-bar{display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;margin-bottom:16px;background:var(--panel);border:1px solid var(--acc);border-radius:12px;box-shadow:0 6px 20px #0003}
+  .batch-bar.show{display:flex}
+  .batch-bar .batch-info{font-size:13px;font-weight:500;margin-right:auto}
+  .bar-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
+  .setting-group{margin-bottom:14px;padding:4px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+  .setting-group-title{font-size:11px;font-weight:600;letter-spacing:.8px;color:var(--subtle);margin:14px 2px 6px;text-transform:uppercase}
+  .setting-group .setting{padding:10px 0}
+  .setting-actions{display:flex;gap:6px;flex-wrap:wrap;flex:none}
+  .dup-list{max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:10px;margin:10px 0}
+  .dup-group{padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+  .dup-url{font-size:12px;font-weight:600;color:var(--acc);word-break:break-all;margin-bottom:6px}
+  .dup-row{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px}
+  .dup-row label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+  .dup-tag{font-size:10px;color:var(--mut);background:var(--panel2);padding:1px 6px;border-radius:4px;flex:none}
+  .note-popover-body{white-space:pre-wrap;word-break:break-word;line-height:1.65;font-size:13px;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:8px 0 12px;max-height:45vh;overflow:auto}
+  @media(max-width:700px){
+    .side{display:flex!important;flex-direction:row!important;width:100%!important;padding:8px 12px!important;border-right:none!important;border-bottom:1px solid var(--line)!important;overflow-x:auto!important;overflow-y:hidden!important;gap:6px;flex:none;scrollbar-width:none;background:var(--sidebar)!important}
+    .side::-webkit-scrollbar{display:none}
+    .side h2,.side .ghost.small{display:none!important}
+    #catList{display:flex;flex-direction:row;align-items:center;gap:6px;flex-wrap:nowrap}
+    .cat{flex:none;margin:0!important;padding:5px 11px!important;border-radius:999px!important;border:1px solid var(--line)!important;background:var(--panel);gap:6px!important}
+    .cat .cat-symbol,.cat .add,.cat-tools{display:none!important}
+    .cat .name{padding-right:0!important;font-size:12px!important}
+    .cat .cnt{font-size:10px!important;padding:1px 5px!important}
+    .bar-controls{width:100%;justify-content:space-between;margin-left:0}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="brand-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m13 2-9 12h7l-1 8 10-13h-7z"/></svg></span><h1 id="siteName">书签中心</h1><span class="platform-badge">EdgeOne</span><span class="readonly-badge" id="readonlyBadge" hidden>只读</span></div>
+  <div class="tabs" id="groupTabs">
+    <button data-g="personal" class="active">个人</button>
+    <button data-g="work">工作</button>
+  </div>
+  <span class="search-wrap" id="searchWrap">
+    <input id="search" class="search" placeholder="搜索书签 (Ctrl/⌘+K)" />
+    <button class="search-clear" id="searchClear" type="button" aria-label="清空搜索">✕</button>
+  </span>
+  <span class="spacer"></span>
+  <button class="ghost" id="btnSettings">设置</button>
+  <button class="ghost" id="btnEditMode">编辑模式</button>
+  <button class="primary" id="btnAddBm">+ 书签</button>
+  <button class="primary" id="btnLogin">登录</button>
+</header>
+
+<div class="layout">
+  <aside class="side" id="catNav">
+    <h2>分类目录 <span id="sideCategoryCount"></span></h2>
+    <div id="catList"></div>
+  </aside>
+  <div class="resizer" id="sideResizer"></div>
+  <main id="mainWrap">
+    <div class="bar">
+      <h3 id="curTitle">全部</h3>
+      <span class="count" id="curCount"></span>
+      <span class="spacer"></span>
+      <div class="bar-controls">
+        <div class="segmented" role="group" aria-label="书签排序方式">
+          <button id="sortDefault" type="button" aria-pressed="true">默认</button>
+          <button id="sortVisits" type="button" aria-pressed="false">常用</button>
+          <button id="sortRecent" type="button" aria-pressed="false">最近</button>
+        </div>
+        <div class="view-control"><span class="view-label">视图密度</span><div class="segmented" role="group" aria-label="书签视图密度"><button id="viewCards" type="button" aria-pressed="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="4" height="4" rx=".6"/><rect x="10" y="2" width="4" height="4" rx=".6"/><rect x="2" y="10" width="4" height="4" rx=".6"/><rect x="10" y="10" width="4" height="4" rx=".6"/></svg>精致卡片</button><button id="viewCompact" type="button" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M2 6h12M2 10h12"/></svg>极简胶囊</button></div></div>
+      </div>
+    </div>
+    <div class="batch-bar" id="batchBar">
+      <span class="batch-info" id="batchInfo">已选 0 项</span>
+      <button class="small" id="btnBatchAll" type="button">全选当前</button>
+      <button class="small" id="btnBatchNone" type="button">取消选择</button>
+      <button class="small primary" id="btnBatchMove" type="button">批量移动</button>
+      <button class="small danger" id="btnBatchDelete" type="button">批量删除</button>
+    </div>
+    <div id="content"></div>
+  </main>
+</div>
+
+<footer class="foot">
+  <span id="siteAuthor">gai溜子到处跑</span>
+  <span class="dot">·</span>
+  <a id="siteUrl" href="https://www.090803.xyz" target="_blank" rel="noopener">www.090803.xyz</a>
+  <span class="dot">·</span>
+  <span id="siteVer">v4.15 · EdgeOne</span>
+  <span class="dot">·</span>
+  <a id="repoLink" href="https://github.com/gaigogogo/web-book" target="_blank" rel="noopener">GitHub 更新</a>
+  <div class="appearance-control"><label for="themeSelect">外观</label><select id="themeSelect" aria-label="选择界面外观"><option value="sonoma">暗夜磨砂</option><option value="titanium">深空黑钛</option><option value="studio">纯净银白</option></select></div>
+</footer>
+
+<!-- 设置抽屉 -->
+<div class="drawer" id="settingsDrawer">
+  <div class="drawer-head">
+    <h3>设置</h3>
+    <button class="ghost" id="btnCloseSettings">✕</button>
+  </div>
+  <div class="drawer-body">
+    <div class="setting-group-title">效率与工具</div>
+    <div class="setting-group">
+      <div class="setting"><div><label>检查网址</label><small>优先检查未检或过期项；正常/失效保留24小时，待确认保留1小时。</small><div id="linkCheckInfo" aria-live="polite"></div><div class="setting-actions" style="margin-top:6px"><button id="btnRecheckLinks" class="small">重新检查全部</button><button id="btnStopLinks" class="small" hidden>暂停</button></div></div><button id="btnCheckLinks" class="small">继续检查</button></div>
+      <div class="setting"><div><label>重复网址检测</label><small>扫描站内相同链接，支持批量清理多余项</small></div><button class="small" id="btnCheckDups">扫描重复</button></div>
+      <div class="setting"><div><label>更新图标</label><small>补全缺失图标或全部强制重新抓取</small></div><div class="setting-actions"><button class="small" id="btnRefreshIcons">补全图标</button><button class="primary small" id="btnForceIcons">强制刷新</button></div></div>
+      <div class="setting"><div><label>快速添加小工具</label><small>拖到电脑书签栏，浏览网页时点击可收录</small><a id="bookmarklet" style="color:var(--acc)">保存到导航站</a></div></div>
+    </div>
+
+    <div class="setting-group-title">数据与导入备份</div>
+    <div class="setting-group">
+      <div class="setting">
+        <div><label>本地缓存</label><small>再次打开先显示缓存；修改内容后可手动同步最新数据</small></div>
+        <button class="small" id="btnRefreshData">刷新数据</button>
+      </div>
+      <div class="setting">
+        <div><label>导入浏览器书签 (HTML)</label><small>支持 Chrome / Edge / Safari 导出的书签 HTML</small></div>
+        <button class="small" id="btnImportHtml">选择文件</button>
+      </div>
+      <div class="setting">
+        <div><label>备份与恢复 (JSON)</label><small>导出本站完整 JSON 或从备份文件恢复</small></div>
+        <div class="setting-actions"><button class="small" id="btnBackup">导出</button><button class="small" id="btnRestore">恢复</button></div>
+      </div>
+      <div class="setting">
+        <div><label>备份到邮箱</label><small>把备份 JSON 作为附件发到你的邮箱</small><div style="display:flex;gap:6px;align-items:center;margin-top:6px"><input id="bakEmail" placeholder="收件邮箱" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:5px 8px;font:inherit;outline:none" /><button class="small" id="btnBackupEmail">发送</button></div></div>
+      </div>
+    </div>
+
+    <div class="setting-group-title">站点与分区</div>
+    <div class="setting-group">
+      <div class="setting">
+        <div><label>站点信息</label><small>名称、作者、网址，显示在首页底部</small></div>
+        <button class="small" id="btnEditSite">编辑</button>
+      </div>
+      <div class="setting" style="border-bottom:none;padding-bottom:6px">
+        <div><label>分区管理</label><small>添加 / 删除 / 拖动排序分组</small></div>
+      </div>
+      <div id="groupList" style="margin:0 0 8px"></div>
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <input id="newGroupName" placeholder="新分区名称" style="flex:1;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:7px 10px;font:inherit" />
+        <button class="primary small" id="btnAddGroup">+ 添加</button>
+      </div>
+    </div>
+
+    <div class="setting-group-title">安全与系统</div>
+    <div class="setting-group">
+      <div class="setting">
+        <div><label>站点密码</label><small>修改管理员登录密码</small></div>
+        <button class="small" id="btnPwd">修改</button>
+      </div>
+      <div class="setting">
+        <div><label>访问密码锁</label><small>开启后进站需先输入密码；关闭则公开只读</small></div>
+        <button class="small" id="btnGate">访问锁</button>
+      </div>
+      <div class="setting">
+        <div><label>免密访问密钥</label><small>生成长密钥，免密链接仅可只读访问</small></div>
+        <button class="small" id="btnAccessKey">管理</button>
+      </div>
+      <div class="setting">
+        <div><label>关于 / 更新</label><small>当前版本与 GitHub 更新检查</small></div>
+        <button class="small" id="btnCheckUpdate">检查更新</button>
+      </div>
+      <div id="updateInfo" class="upd-info" style="display:none;margin-top:6px"></div>
+      <div class="setting">
+        <div><label>清空全部</label><small>删除所有分类和书签，建议先备份</small></div>
+        <button class="danger small" id="btnWipe">清空</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 登录 -->
+<div class="modal" id="loginModal">
+  <div class="box">
+    <h3>登录</h3>
+    <div class="field"><label>密码</label><input id="pwd" type="password" placeholder="请输入站点密码" /></div>
+    <div class="row"><button id="loginCancel" class="ghost">取消</button><button id="loginOk" class="primary">登录</button></div>
+  </div>
+</div>
+
+<!-- 分类删除确认 -->
+<div class="modal" id="catDeleteModal" role="dialog" aria-modal="true" aria-labelledby="catDeleteTitle">
+  <div class="box">
+    <h3 id="catDeleteTitle">删除分类</h3>
+    <p id="catDeleteMessage"></p>
+    <p style="color:var(--mut);font-size:12px">此操作不可恢复。</p>
+    <div class="row"><button id="catDeleteCancel" class="ghost">取消</button><button id="catDeleteOk" class="primary">确认删除</button></div>
+  </div>
+</div>
+
+<!-- 分类编辑 -->
+<div class="modal" id="catModal">
+  <div class="box">
+    <h3 id="catTitle">新建分类</h3>
+    <div class="field"><label>名称</label><input id="catName" placeholder="分类名" /></div>
+    <div class="field"><label>归属</label><select id="catGroup"></select></div>
+    <div class="row"><button id="catCancel" class="ghost">取消</button><button id="catSave" class="primary">保存</button></div>
+  </div>
+</div>
+
+<!-- 书签编辑 -->
+<div class="modal" id="bmModal">
+  <div class="box">
+    <h3 id="bmTitle">新建书签</h3>
+    <div class="field"><label>标题</label><input id="bmTitle_in" placeholder="标题" /></div>
+    <div class="field"><label>URL</label><input id="bmUrl" placeholder="https://" /><div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button id="btnFetchTitle" type="button" class="small">获取标题与图标</button><small id="metadataStatus" aria-live="polite"></small></div></div>
+    <div class="field"><label>自定义图标 URL（可选，留空自动抓取）</label><input id="bmIcon" placeholder="https://example.com/favicon.ico 或留空" /></div>
+    <div class="field"><label>分类</label><select id="bmCat"></select></div>
+    <div class="field"><label>归属</label><select id="bmGroup"></select></div>
+    <div class="field"><label>备注</label><textarea id="bmNote" placeholder="可选"></textarea></div>
+    <div class="row"><button id="bmCancel" class="ghost">取消</button><button id="bmSave" class="primary">保存</button></div>
+  </div>
+</div>
+
+<!-- 修改密码 -->
+<div class="modal" id="pwdModal">
+  <div class="box">
+    <h3>修改密码</h3>
+    <div class="field"><label>新密码</label><input id="pwdNew" type="password" placeholder="不少于 4 位" /></div>
+    <div class="field"><label>确认密码</label><input id="pwdNew2" type="password" placeholder="再输一次" /></div>
+    <div class="row"><button id="pwdCancel" class="ghost">取消</button><button id="pwdOk" class="primary">保存</button></div>
+  </div>
+</div>
+
+<!-- 免密访问密钥 -->
+<div class="modal" id="accessModal">
+  <div class="box">
+    <h3>免密访问密钥</h3>
+    <div class="field"><label>长密钥</label><input id="accessKeyIn" placeholder="自定义或点击「重新生成」" /></div>
+    <div class="field"><label>免密链接（打开即进站）</label><input id="accessLink" readonly /></div>
+    <div class="row" style="justify-content:flex-start">
+      <button class="ghost small" id="btnCopyLink">复制链接</button>
+      <button class="ghost small" id="btnRegenKey">重新生成</button>
+    </div>
+    <small style="display:block;color:var(--mut);margin:10px 0 0;line-height:1.6">重新生成后旧链接立即失效；密钥只影响「进站」，修改数据仍需站点密码。</small>
+    <div class="row"><button id="accessCancel" class="ghost">取消</button><button id="accessSave" class="primary">保存</button></div>
+  </div>
+</div>
+
+<input id="restoreFile" type="file" accept="application/json" hidden />
+<input id="importHtmlFile" type="file" accept=".html,.htm,text/html" hidden />
+
+<!-- 浏览器书签 HTML 导入 -->
+<div class="modal" id="importHtmlModal">
+  <div class="box">
+    <h3>导入浏览器书签 (HTML)</h3>
+    <p id="importHtmlSummary" style="font-size:13px;color:var(--mut);margin:0 0 12px"></p>
+    <div class="field"><label>导入到分区</label><select id="importHtmlGroup"></select></div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:12px">
+      <input type="checkbox" id="importHtmlDedup" checked style="width:auto;accent-color:var(--acc)" />
+      跳过已存在的重复网址
+    </label>
+    <div class="row"><button id="importHtmlCancel" class="ghost">取消</button><button id="importHtmlOk" class="primary">开始导入</button></div>
+  </div>
+</div>
+
+<!-- 重复网址检测 -->
+<div class="modal" id="dupModal">
+  <div class="box" style="width:540px">
+    <h3>重复网址检测</h3>
+    <p id="dupSummary" style="font-size:12px;color:var(--mut);margin:0 0 8px"></p>
+    <div id="dupList" class="dup-list"></div>
+    <div class="row">
+      <button id="dupSelectExtra" class="ghost small" style="margin-right:auto">自动勾选多余项</button>
+      <button id="dupClose" class="ghost">关闭</button>
+      <button id="dupDeleteOk" class="danger">删除所选</button>
+    </div>
+  </div>
+</div>
+
+<!-- 批量移动书签 -->
+<div class="modal" id="batchMoveModal">
+  <div class="box">
+    <h3>批量移动书签</h3>
+    <p id="batchMoveSummary" style="font-size:13px;color:var(--mut);margin:0 0 12px"></p>
+    <div class="field"><label>目标分区</label><select id="batchMoveGroup"></select></div>
+    <div class="field"><label>目标分类</label><select id="batchMoveCat"></select></div>
+    <div class="row"><button id="batchMoveCancel" class="ghost">取消</button><button id="batchMoveOk" class="primary">确认移动</button></div>
+  </div>
+</div>
+
+<!-- 备注查看 -->
+<div class="modal" id="noteModal">
+  <div class="box">
+    <h3 id="noteModalTitle">书签备注</h3>
+    <div id="noteModalBody" class="note-popover-body"></div>
+    <div class="row"><button id="noteModalClose" class="primary">关闭</button></div>
+  </div>
+</div>
+
+<!-- 站点信息编辑 -->
+<div class="modal" id="siteModal">
+  <div class="box">
+    <h3>站点信息</h3>
+    <div class="field"><label>站点名称</label><input id="siteNameIn" placeholder="如 gai溜子导航站" /></div>
+    <div class="field"><label>作者</label><input id="siteAuthorIn" placeholder="如 gai溜子到处跑" /></div>
+    <div class="field"><label>网址</label><input id="siteUrlIn" placeholder="如 www.090803.xyz" /></div>
+    <div class="row"><button id="siteCancel" class="ghost">取消</button><button id="siteSave" class="primary">保存</button></div>
+  </div>
+</div>
+
+<!-- 重命名分区 -->
+<div class="modal" id="grpModal">
+  <div class="box">
+    <h3 id="grpTitle">重命名分区</h3>
+    <div class="field"><label>名称</label><input id="grpName" placeholder="分区名" /></div>
+    <div class="row"><button id="grpCancel" class="ghost">取消</button><button id="grpSave" class="primary">保存</button></div>
+  </div>
+</div>
+
+<div class="ctx" id="ctxMenu"></div>
+
+<script src="app.js?v=202612110015"></script>
+</body>
+</html>
+
