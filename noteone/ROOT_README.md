@@ -4,7 +4,7 @@
 
 **当前维护平台：腾讯云 EdgeOne Pages / Makers。当前版本：v{{VERSION}}。**
 
-[在线演示](https://book.090803.xyz/) · [下载最新版](https://github.com/gaigogogo/web-book/releases/tag/{{TAG}}) · [全部版本](https://github.com/gaigogogo/web-book/releases) · [完整介绍与更新历史](https://www.090803.xyz/feed/10)
+[演示站](https://gaigogogo.github.io/web-book/) · [个人正式站](https://book.090803.xyz/) · [下载最新版](https://github.com/gaigogogo/web-book/releases/tag/{{TAG}}) · [全部版本](https://github.com/gaigogogo/web-book/releases) · [完整介绍与更新历史](https://www.090803.xyz/feed/10)
 
 > 平台名称统一为 **EdgeOne**。仓库中的 `noteone/` 是沿用的历史源码目录名，Release 标签中的 `-noteone` 为兼容历史下载和更新检查而保留，不代表另一种平台。
 
